@@ -7,6 +7,8 @@ import { plots } from './plot.js';
 import { inspector } from './inspect.js';
 import { queue } from './pending.js';
 import { buses } from './buses.js';
+import { network, traffic } from './traffic.js';
+import { cars } from './cars.js';
 import { search, unpack } from './places.js';
 import { wallGeo, roofGeo, roofCol } from './shapes.js';
 import { plan, lift, sunk, streetGeo } from './streets.js';
@@ -21,7 +23,7 @@ let W, midH, farH, tallB, airT, mapI;
 try { [W, midH, farH, tallB, airT, mapI] = await load; } catch (e) { go.textContent = 'Could not load the city. Reload to try again.'; throw e; }
 const C = W.C, TN = C / 2 + 3, NT = C / TILE, MW = W.nx * C / 40, MH = W.nz * C / 40; // chunk nodes are 2 m apart with one spare node on every side
 gl.toneMapping = T.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05; gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.autoClear = false; gl.info.autoReset = false;
-let ratio = Math.min(devicePixelRatio, 1.5); gl.setPixelRatio(ratio);
+gl.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 const cam = new T.PerspectiveCamera(68, 1, .1, 5000), near = new T.Scene(), back = new T.Scene(); cam.rotation.order = 'YXZ';
 near.fog = new T.FogExp2(HAZE, .00013); back.fog = new T.FogExp2(HAZE, .00006);
 const sky = new T.Mesh(new T.SphereGeometry(60000, 32, 24), skyMaterial()); back.add(sky);
@@ -56,17 +58,21 @@ const water = waterMaterial(), sea = new T.PlaneGeometry(C, C).rotateX(-Math.PI 
 // buildings: shared by loaded chunks and by the distant skyline
 const MAT = { wall: wallMaterial(), roof: roofMaterial(), wallFar: wallMaterial(true), roofFar: roofMaterial(true) };
 { // distant ground: 40 m grid, real colours
-  airT.colorSpace = T.SRGBColorSpace; airT.anisotropy = 8; const m = midMaterial(airT, mask, W), S = 40;
+  airT.colorSpace = T.SRGBColorSpace; airT.anisotropy = 8; const m = midMaterial(airT, mask, W), S = 80;
   const X = i => i <= 0 ? W.x0 : i >= MW - 1 ? W.x1 : W.x0 + (i + .5) * 40, Z = j => j <= 0 ? W.z0 : j >= MH - 1 ? W.z1 : W.z0 + (j + .5) * 40, y = (i, j) => midH[Math.min(MH - 1, Math.max(0, j)) * MW + Math.min(MW - 1, Math.max(0, i))] / 100 + 170;
   for (let b = 0; b < MH; b += S) for (let a = 0; a < MW; a += S) { const w = Math.min(S, MW - 1 - a), h = Math.min(S, MH - 1 - b); if (w < 1 || h < 1) continue; const p = [], n = [], uv = [], ix = []; for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) { const u = a + i, v = b + j, x = X(u), z = Z(v), dx = y(u - 1, v) - y(u + 1, v), dz = y(u, v - 1) - y(u, v + 1), L = Math.hypot(dx, 80, dz), k = j * (w + 1) + i; p.push(x, y(u, v) - .8, z); n.push(dx / L, 80 / L, dz / L); uv.push((x - W.x0) / (W.x1 - W.x0), 1 - (z - W.z0) / (W.z1 - W.z0)); if (i < w && j < h) ix.push(k, k + w + 1, k + 1, k + 1, k + w + 1, k + w + 2); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix); back.add(new T.Mesh(g, m)); }
 }
-const tall = new Map(); for (const [i, j, a, n, b, m] of W.tall) { const g = new T.Group(), seq = (o, c) => Array.from({ length: c / 10 }, (_, k) => o + k * 10); const gone = hides(tallB, seq(a, n)); g.add(new T.Mesh(wallGeo(tallB, seq(a, n).filter(k => !gone.has(tallB[k + 9] >> 5))), MAT.wallFar), new T.Mesh(roofGeo(tallB, seq(W.tallWalls + b, m).filter(k => !gone.has(tallB[k + 9] >> 3))), MAT.roofFar)); back.add(g); tall.set(i * 100 + j, g); }
-for (const [k, l] of skyline(W)) { let g = tall.get(k); if (!g) { g = new T.Group(); back.add(g); tall.set(k, g); } g.add(...l); } // grain elevators seen from across the harbour
+const tall = new Map(), tallG = [[], []]; for (const [i, j, a, n, b, m] of W.tall) { const seq = (o, c) => Array.from({ length: c / 10 }, (_, k) => o + k * 10); const gone = hides(tallB, seq(a, n)); tallG[0].push([i * 100 + j, wallGeo(tallB, seq(a, n).filter(k => !gone.has(tallB[k + 9] >> 5)))]); tallG[1].push([i * 100 + j, roofGeo(tallB, seq(W.tallWalls + b, m).filter(k => !gone.has(tallB[k + 9] >> 3)))]); tall.set(i * 100 + j, { parts: [], more: null, set visible(v) { if (this.more) this.more.visible = v; for (const q of this.parts) { q.at.array.fill(0, q.from, q.to); if (v) q.at.array.set(q.was, q.from); q.at.addUpdateRange(q.from, q.to - q.from); q.at.needsUpdate = true; } } }); }
+for (const [l, m] of [[tallG[0], MAT.wallFar], [tallG[1], MAT.roofFar]]) { // all of them in one mesh per material; a map piece that is loaded folds its own away
+  const L = l.filter(([, g]) => g.attributes.position?.count), g = new T.BufferGeometry(), ix = L[0][1].index ? [] : null; let v = 0; for (const k of Object.keys(L[0][1].attributes)) { const a = L[0][1].attributes[k], o = new a.array.constructor(L.reduce((s, [, q]) => s + q.attributes[k].array.length, 0)); g.setAttribute(k, new T.BufferAttribute(o, a.itemSize, a.normalized)); let n = 0; for (const [id, q] of L) { const w = q.attributes[k].array; o.set(w, n); if (k === 'position') tall.get(id).parts.push({ at: g.attributes.position, from: n, to: n + w.length, was: w }); n += w.length; } }
+  for (const [, q] of L) { if (ix) for (const i of q.index.array) ix.push(i + v); v += q.attributes.position.count; } if (ix) g.setIndex(ix); g.attributes.position.onUpload(() => g.attributes.position.clearUpdateRanges()); const o = new T.Mesh(g, m); o.frustumCulled = false; back.add(o); }
+for (const [k, l] of skyline(W)) { let g = tall.get(k); if (!g) { g = new T.Group(); back.add(g); tall.set(k, g); g.add(...l); } else { g.more = new T.Group(); back.add(g.more); g.more.add(...l); } } // grain elevators seen from across the harbour
 const lake = new T.Mesh(new T.RingGeometry(1, 90000, 96, 50).rotateX(-Math.PI / 2), water); lake.position.y = W.lake; lake.frustumCulled = false; back.add(lake);
 { // regional terrain
   const F = W.far, n = F.n, p = new Float32Array(n * n * 3), ix = [];
-  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { let h = farH[k] / 10 + 170; p.set([F.x + (i + .5) * F.d, (h < 184.6 ? 176 : h) - 1.5, F.z + (j + .5) * F.d], k * 3); if (i < n - 1 && j < n - 1) ix.push(k, k + n, k + 1, k + 1, k + n, k + n + 1); }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new T.Mesh(g, farMaterial(W)); m.frustumCulled = false; back.add(m);
+  const B = 64, parts = new Map(), wet = k => farH[k] / 10 + 170 < 184.6; for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { const h = farH[k] / 10 + 170; p.set([F.x + (i + .5) * F.d, (h < 184.6 ? 176 : h) - 1.5, F.z + (j + .5) * F.d], k * 3); if (i < n - 1 && j < n - 1) { ix.push(k, k + n, k + 1, k + 1, k + n, k + n + 1); if (wet(k) && wet(k + 1) && wet(k + n) && wet(k + n + 1)) continue; const q = (i / B | 0) + ',' + (j / B | 0); (parts.get(q) || parts.set(q, []).get(q)).push(k, k + n, k + 1, k + 1, k + n, k + n + 1); } }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = farMaterial(W); // in squares, so that only what is in view is drawn; what lies under the lake is left out
+  for (const l of parts.values()) { const q = new T.BufferGeometry(), box = new T.Box3(), v = new T.Vector3(); q.setAttribute('position', g.attributes.position); q.setAttribute('normal', g.attributes.normal); q.setIndex(l); for (const k of l) box.expandByPoint(v.fromArray(p, k * 3)); q.boundingBox = box; q.boundingSphere = box.getBoundingSphere(new T.Sphere()); back.add(new T.Mesh(q, m)); }
 }
 // ---------- trees ----------
 const merge = gs => { const o = new T.BufferGeometry(); for (const [k, n] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) o.setAttribute(k, new T.Float32BufferAttribute(gs.flatMap(g => { g = g.index ? g.toNonIndexed() : g; return [...g.attributes[k].array]; }), n)); return o; };
@@ -102,7 +108,6 @@ function furniture(c) {
   textMesh(d.signs.map(([n, x, y, z, nx, nz, w]) => [n, face(x, y, z, nx, nz, w, Math.min(.75, w * .19)), nx, nz]), { cw: 512, ch: 96, cols: 4, fg: '#fbf7ee', font: '600 50px Georgia,serif', bg: n => ['#2c3e46', '#6b2f2a', '#2f4a38', '#3a3347', '#7a5526', '#26282b'][n.length % 6] }, c.group);
   for (const [x, z, n1, a1, n2, a2] of d.corners) { const y = G(x, z); box(x, y + 1.45, z, .06, 2.9, .06, 0, '#8d9193'); [[n1, a1, 2.72], [n2, a2, 2.96]].forEach(([n, a, h]) => { const w = Math.max(.75, n.length * .068); for (const s of [1, -1]) { const nx = -Math.sin(a) * s, nz = Math.cos(a) * s; blades.push([n, face(x + nx * .035, y + h, z + nz * .035, nx, nz, w, .2), nx, nz]); } }); }
   textMesh(blades, { cw: 512, ch: 72, cols: 4, bg: '#1d6b45', fg: '#fff', font: '600 46px system-ui,sans-serif' }, c.group);
-for (const [x, z, a, w] of d.signals) for (const s of [1, -1]) { const dx = Math.cos(a) * s, dz = Math.sin(a) * s, o = w / 2 + 1.3, px = x + dx * 9 - dz * o, pz = z + dz * 9 + dx * o, y = G(px, pz), L = o + .5; box(px, y + 2.9, pz, .16, 5.8, .16, 0, '#7d8184'); box(px + dz * L / 2, y + 5.6, pz - dx * L / 2, .1, .1, L, -a, '#7d8184'); const hx = px + dz * L, hz = pz - dx * L; box(hx, y + 5.3, hz, .34, 1.05, .36, -a, '#d3a326'); ['#c22a20', '#5b4a16', '#1b3f2a'].forEach((c, i) => box(hx - dx * .18, y + 5.63 - i * .33, hz - dz * .18, .04, .22, .22, -a, c)); }
 for (const [x, z] of d.lamps) { const y = G(x, z); box(x, y + 2.1, z, .12, 4.2, .12, 0, '#2c3032'); box(x, y + 4.35, z, .34, .46, .34, 0, '#ece4c9'); }
 for (const l of d.lines) for (let i = 0; i + 3 < l.p.length; i += 2) { const [a, b, c, d] = l.p.slice(i, i + 4), L = Math.hypot(c - a, d - b), n = Math.ceil(L / 6), h = l.k === 'hedge' ? 1.3 : 1.15; for (let k = 0; k < n; k++) { const t = (k + .5) / n, x = a + (c - a) * t, z = b + (d - b) * t; box(x, G(x, z) + h / 2, z, L / n, h, l.k === 'hedge' ? .8 : l.k === 'wall' ? .3 : .05, -Math.atan2(d - b, c - a), l.k === 'hedge' ? '#4c6435' : l.k === 'wall' ? '#98948a' : '#8b8272'); } }
 for (const road of [0, 1]) { const p = [], quad = (a, b, c, d) => p.push(...a, ...b, ...c, ...a, ...c, ...d);
@@ -157,7 +162,7 @@ function* build(c) { // one chunk in small steps, so walking never stutters
   drawLandmarks(c, o => c.group.add(o)); yield;
   drawCivic(c, (x, z) => gS(c, x, z), (o, s) => { o.castShadow = s; o.receiveShadow = true; c.group.add(o); }); yield;
   furniture(c); c.all = [c.walls, c.roofs]; c.walls = c.roofs = null; yield;
-  for (const t of tiles) detail(t); near.add(c.group); c.ready = true; maskD[c.j * W.nx + c.i] = 255; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = false;
+  for (const t of tiles) detail(t); near.add(c.group); c.group.updateMatrixWorld(true); c.group.updateMatrixWorld = () => { }; /* nothing in it moves */ c.ready = true; maskD[c.j * W.nx + c.i] = 255; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = false;
 }
 const EDITS = await fetch('buildings.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : []).catch(e => (console.warn('buildings.json', e.message), [])); // buildings modelled from photos
 async function fetchChunk(k, i, j) {
@@ -166,12 +171,12 @@ async function fetchChunk(k, i, j) {
   catch (e) { chunks.delete(k); retry.set(k, performance.now() + 4000); console.warn('chunk', i, j, e.message); } finally { pending--; }
 }
 function drop(c) { c.gone = true; chunks.delete(c.k); near.remove(c.group); maskD[c.j * W.nx + c.i] = 0; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = true; const shared = new Set([...civicShapes, ...SHAPES.flat(), blob, spruce, low, lowC, cube, sea]); c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); const m = o.material; if (m && m.map && !m.userData.keep) { m.map.dispose(); m.dispose(); } }); for (const t of c.tiles) if (t.geo) t.geo.forEach(g => g && g.dispose()); }
-let pending = 0; const retry = new Map(), rectD = (c, x, z) => Math.max(0, Math.abs(x - c.x0 - C / 2) - C / 2, Math.abs(z - c.z0 - C / 2) - C / 2), NEAR = 1500, FAR = 2000;
+let pending = 0; const retry = new Map(), rectD = (c, x, z) => Math.max(0, Math.abs(x - c.x0 - C / 2) - C / 2, Math.abs(z - c.z0 - C / 2) - C / 2);
 function stream(x, z) {
   const ci = Math.floor((x - W.x0) / C), cj = Math.floor((z - W.z0) / C), want = [];
-  for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) { const k = i * 100 + j; if (i < 0 || j < 0 || !have.has(k) || chunks.has(k) || (retry.get(k) || 0) > performance.now()) continue; const d = rectD({ x0: W.x0 + i * C, z0: W.z0 + j * C }, x, z); if (d < NEAR) want.push([d, k, i, j]); }
+  for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) { const k = i * 100 + j; if (i < 0 || j < 0 || !have.has(k) || chunks.has(k) || (retry.get(k) || 0) > performance.now()) continue; const d = rectD({ x0: W.x0 + i * C, z0: W.z0 + j * C }, x, z); if (d < Q.far) want.push([d, k, i, j]); }
   want.sort((a, b) => a[0] - b[0]); for (const [, k, i, j] of want) { if (pending >= 4) break; fetchChunk(k, i, j); }
-  for (const c of [...chunks.values()]) if (c.solid && rectD(c, x, z) > FAR) drop(c);
+  for (const c of [...chunks.values()]) if (c.solid && rectD(c, x, z) > Q.far + 400) drop(c);
   return want.length;
 }
 function work(ms, x, z) { const end = performance.now() + ms; while (performance.now() < end) { let b = null, bd = 1e9; for (const c of chunks.values()) if (c.job) { const d = rectD(c, x, z); if (d < bd) { bd = d; b = c; } } if (!b) return false; while (performance.now() < end) if (b.job.next().done) { b.job = null; break; } } return true; }
@@ -217,16 +222,33 @@ function eaves(a) { const P = [[], []], C = [[], []], N = [[], []], q = (k, l, n
   return [MAT.roof, trimM].map((m, k) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P[k], 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N[k], 3)); g.setAttribute('color', new T.Float32BufferAttribute(C[k], 3)); const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; }); }
 const dist = t => Math.max(Math.abs(P.x - t.x), Math.abs(P.z - t.z)), wantPx = t => { const d = Math.max(0, dist(t) - TILE / 2), up = P.y - ground(P.x, P.z); return d < 35 && up < 60 ? 2048 : d < 270 ? 1024 : d < 750 ? 256 : 128; };
 let streetsLeft = 0;
-function detail(t) { const d = dist(t), s = d < (t.nTrees > 330 ? 210 : 290) ? 0 : d < 800 ? 1 : 2; if (s !== t.show) { t.show = s; t.trees.forEach((l, q) => l.forEach(m => m.visible = q === s)); } if (t.wet) return; let l = d < 230 ? 2 : d < 420 ? 0 : 1; if (l === 2 && t.lod !== 2 && streetsLeft-- <= 0) l = 0; if (l === t.lod || l === 0 && t.lod === 2 && d < 260) return;
+function detail(t) { const d = dist(t), s = d < (t.nTrees > 330 ? 210 : 290) * Q.tree ? 0 : d < 800 * Q.tree ? 1 : 2; if (s !== t.show) { t.show = s; t.trees.forEach((l, q) => l.forEach(m => m.visible = q === s && !(s === 2 && t.c.lowOn))); } if (t.wet) return; let l = d < 230 ? 2 : d < 420 ? 0 : 1; if (l === 2 && t.lod !== 2 && streetsLeft-- <= 0) l = 0; if (l === t.lod || l === 0 && t.lod === 2 && d < 260) return;
   if (l !== 1 && !t.geo[l]) t.geo[l] = tileGeo(t.c, t.i, t.j, 0, l === 2); t.mesh.geometry = t.geo[l]; if (l === 2) { const g = streetGeo(t.c, t.i, t.j, (x, z) => gC(t.c, x, z)); if (g) { t.street = new T.Mesh(g, t.mesh.material); t.street.receiveShadow = true; t.c.group.add(t.street); } } else if (t.street) { t.c.group.remove(t.street); t.street.geometry.dispose(); t.street = null; }
   if (l === 2 && !t.eaves && t.ew) { t.eaves = eaves(t.ew); for (const o of t.eaves) t.c.group.add(o); } else if (l !== 2 && t.eaves) { for (const o of t.eaves) { t.c.group.remove(o); o.geometry.dispose(); } t.eaves = null; }
   for (const k of [0, 2]) if (k !== l && t.geo[k]) { t.geo[k].dispose(); t.geo[k] = null; } t.lod = l; }
+function lows(c) { // when all of a map piece is far away, its trees are drawn in one go instead of tile by tile
+  const all = c.tiles.every(t => t.show === 2 || !t.nTrees); if (all === !!c.lowOn) return; c.lowOn = all; if (all && !c.lows) { c.lows = [low, lowC].map(g => { const l = c.tiles.flatMap(t => t.trees[2].filter(m => m.geometry === g)); if (!l.length) return null; const n = l.reduce((s, m) => s + m.count, 0), M = new Float32Array(n * 16), K = new Float32Array(n * 3); let i = 0; for (const m of l) { M.set(m.instanceMatrix.array, i * 16); K.set(m.instanceColor.array, i * 3); i += m.count; } const o = new T.InstancedMesh(g, solidM, 1); o.count = n; o.instanceMatrix = new T.InstancedBufferAttribute(M, 16); o.instanceColor = new T.InstancedBufferAttribute(K, 3); const b = c.tiles.map(t => t.ball), y = b.reduce((s, q) => s + q.center.y, 0) / b.length; o.boundingSphere = new T.Sphere(new T.Vector3(c.x0 + C / 2, y, c.z0 + C / 2), Math.max(...b.map(q => Math.hypot(q.center.x - c.x0 - C / 2, q.center.y - y, q.center.z - c.z0 - C / 2) + q.radius))); c.group.add(o); return o; }).filter(Boolean); }
+  for (const o of c.lows || []) o.visible = all; for (const t of c.tiles) for (const m of t.trees[2]) m.visible = !all && t.show === 2; }
+// ---------- quality: starts at what this machine managed last time, steps down when it is slow and tries one step up when it runs smoothly ----------
+const LEVELS = [{ ratio: 1.5, px: 4.2e6, tree: 1, shadow: 2048, every: 2, cars: 1, reach: 650, far: 1500 }, { ratio: 1.25, px: 2.9e6, tree: .9, shadow: 2048, every: 2, cars: 1, reach: 600, far: 1500 }, { ratio: 1, px: 2.1e6, tree: .7, shadow: 1024, every: 3, cars: .8, reach: 500, far: 1300 }, { ratio: 1, px: 1.5e6, tree: .6, shadow: 1024, every: 4, cars: .6, reach: 420, far: 1100 }, { ratio: 1, px: 1e6, tree: .5, shadow: 1024, every: 6, cars: .45, reach: 350, far: 950 }, { ratio: 1, px: 6.5e5, tree: .4, shadow: 0, every: 1e9, cars: .35, reach: 300, far: 800 }];
+let level = 0, Q = LEVELS[0], slowFor = 0, fineFor = 0, ceiling = 0;
+function quality(n, keep = true) { level = Math.max(0, Math.min(LEVELS.length - 1, n)); Q = LEVELS[level]; gl.setPixelRatio(Math.min(devicePixelRatio, Q.ratio, Math.sqrt(Q.px / (innerWidth * innerHeight)))); const on = Q.shadow > 0; if (gl.shadowMap.enabled !== on) gl.shadowMap.enabled = sun.castShadow = on; if (on && sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } gl.shadowMap.needsUpdate = true; if (sim) { sim.size = 3000 * Q.cars; sim.reach = Q.reach; } if (keep) try { localStorage.quality = level; } catch { } }
+function govern(ms, calm) { // ms: how long the last frame took
+  if (document.hidden || window.__noAdapt || ms > 500) return; if (!calm) return; slowFor = ms > 27 ? slowFor + ms : Math.max(0, slowFor - ms); fineFor = ms < 20 ? fineFor + ms : Math.max(0, fineFor - ms * 8);
+  if (slowFor > 1500 && level < LEVELS.length - 1) { ceiling = level + 1; slowFor = fineFor = 0; quality(level + 1); } else if (fineFor > 2e4 && level > ceiling) { slowFor = fineFor = 0; quality(level - 1); } }
+const frustum = new T.Frustum(), pv = new T.Matrix4(), ballOf = new T.Sphere();
+function cull() { // map pieces behind you are skipped whole, except close by, where their shadows can reach into view
+  cam.updateMatrixWorld(); frustum.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const c of chunks.values()) if (c.ready) { ballOf.center.set(c.x0 + C / 2, c.tiles[0].ball.center.y, c.z0 + C / 2); ballOf.radius = C * .72 + 120; c.group.visible = rectD(c, P.x, P.z) < 160 || frustum.intersectsSphere(ballOf); } }
 function tick(n) {
   streetsLeft = n;
-  const todo = []; for (const c of chunks.values()) if (c.ready) for (const t of c.tiles) { detail(t); if (t.wet) continue; const p = wantPx(t); if (p === t.px) continue; if (p < t.px && dist(t) < { 2048: 200, 1024: 480, 256: 980 }[t.px]) continue; todo.push([dist(t), t, p]); }
+  const todo = []; for (const c of chunks.values()) if (c.ready) { lows(c); for (const t of c.tiles) { detail(t); if (t.wet) continue; const p = wantPx(t); if (p === t.px) continue; if (p < t.px && dist(t) < { 2048: 200, 1024: 480, 256: 980 }[t.px]) continue; todo.push([dist(t), t, p]); } }
   todo.sort((a, b) => a[0] - b[0]); for (const [, t, p] of todo.slice(0, n)) { const o = t.mesh.material.map; t.px = p; t.mesh.material.map = tex(t, p); o.dispose(); }
 }
-const bus = buses({ scene: near, table: 'data/city/buses.json', feeds: (await fetch('project.json').then(r => r.json()).catch(() => ({}))).buses, height: (x, z, y) => surface(x, z, y) });
+// ---------- traffic ----------
+const sim = traffic(network(await fetch('data/city/roads.json').then(r => r.json())), { drive(x, z) { let b = null, bd = 45; for (const c of around(x, z)) for (const q of c.drives || []) { if (q.used > performance.now() - 36e4) continue; const d = Math.hypot((q.p[0][0] + q.p[1][0]) / 2 - x, (q.p[0][1] + q.p[1][1]) / 2 - z); if (d < bd) { bd = d; b = q; } } if (!b) return null; b.used = performance.now(); const m = (u, v) => [(b.p[u][0] + b.p[v][0]) / 2, (b.p[u][1] + b.p[v][1]) / 2]; return [m(0, 1), m(2, 3)]; } }), me = { x: 0, z: 0 };
+const fleet = cars({ scene: near, sim, height: (x, z, y) => y === null ? ground(x, z) : surface(x, z, y), ready: (x, z) => !!at(x, z)?.ready });
+{ let n = matchMedia('(pointer: coarse)').matches ? 2 : 0; try { const e = gl.getContext().getExtension('WEBGL_debug_renderer_info'), name = e ? gl.getContext().getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; if (/swiftshader|llvmpipe|basic render/i.test(name)) n = 5; else if (/intel|mali|adreno|radeon\(tm\) graphics/i.test(name) && !/arc/i.test(name)) n = Math.max(n, 2); if (localStorage.quality !== undefined) n = +localStorage.quality || 0; } catch { } if (!window.__noAdapt) quality(n, false); }
+const bus = buses({ sim, scene: near, table: 'data/city/buses.json', feeds: (await fetch('project.json').then(r => r.json()).catch(() => ({}))).buses, height: (x, z, y) => surface(x, z, y) });
 // ---------- maps and street name ----------
 const mini = $('#mini canvas').getContext('2d'), bigC = $('#big canvas'), big = bigC.getContext('2d'), view = { x: 0, z: 0, s: .05 }; let bigOn = false, bigDirty = false;
 const arrow = (g, x, y, s) => { g.save(); g.translate(x, y); g.rotate(-P.yaw); g.beginPath(); g.moveTo(0, -s); g.lineTo(s * .7, s * .8); g.lineTo(0, s * .4); g.lineTo(-s * .7, s * .8); g.closePath(); g.fillStyle = '#d23c1e'; g.strokeStyle = '#fff'; g.lineWidth = s * .2; g.stroke(); g.fill(); g.restore(); };
@@ -268,7 +290,7 @@ const pick = h => { teleport(h[2], h[3], h[4], h[5]); q.value = ''; hits = []; s
 q.oninput = find; q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && hits[sel]) pick(hits[sel]); else if (e.key === 'Escape') { q.value = ''; find(); q.blur(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(1); } };
 // ---------- input ----------
 const cv = $('#c'), touch = matchMedia('(pointer:coarse)').matches; if (touch) document.body.classList.add('touch');
-const edit = inspector({ bus, touch, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
+const edit = inspector({ bus, fleet, touch, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
 const lock = () => { if (!touch && !edit.on) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } };
 const look = (dx, dy, k) => { P.yaw -= dx * k; P.pitch = Math.max(-1.5, Math.min(1.5, P.pitch - dy * k)); };
 let drag = null, down = null;
@@ -278,7 +300,7 @@ addEventListener('pointerup', e => { if (drag?.pointerId !== e.pointerId) return
 addEventListener('keydown', e => { if (edit.studio) { if (e.code === 'Escape') { e.stopImmediatePropagation(); edit.leave(); } return; } if (e.ctrlKey && e.code !== 'ControlLeft' || e.metaKey) return; if (e.code === 'Slash') { e.preventDefault(); keys.clear(); document.exitPointerLock?.(); q.focus(); return; } if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyE' && !bigOn && use()) return; if (e.code === 'KeyM') showBig(!bigOn); if (e.code === 'Escape' && bigOn) showBig(false); keys.add(e.code); });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 { const s = $('#stick'), k = s.firstElementChild; let id = null; const mv = e => { const r = s.getBoundingClientRect(); let x = (e.clientX - r.left - 60) / 45, y = (e.clientY - r.top - 60) / 45; const L = Math.max(1, Math.hypot(x, y)); stick.x = x / L; stick.y = y / L; k.style.transform = `translate(${stick.x * 40}px,${stick.y * 40}px)`; }; s.onpointerdown = e => { id = e.pointerId; s.setPointerCapture(id); mv(e); }; s.onpointermove = e => { if (e.pointerId === id) mv(e); }; s.onpointerup = s.onpointercancel = () => { id = null; stick.x = stick.y = 0; k.style.transform = ''; }; $('#fly').onclick = toggleFly; }
-const size = () => { gl.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', () => { size(); if (bigOn) showBig(true); }); size();
+const size = () => { quality(level, false); gl.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', () => { size(); if (bigOn) showBig(true); }); size();
 // ---------- doors and rooms ----------
 let room = null, door = null, busy = false; const useB = $('#use'), fade = $('#fade'), wait = ms => new Promise(r => setTimeout(r, ms)), REACH = 2.4;
 function findDoor() { // the enterable door you stand at and look towards
@@ -296,23 +318,24 @@ async function leave() { if (busy || !room) return; busy = true; keys.clear(); f
 const use = () => { if (!door) return false; room ? leave() : enter(door); return true; }; useB.onclick = use;
 function roomMove(dt, f, s) { const v = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4 : 2) * dt, sn = Math.sin(P.yaw), cs = Math.cos(P.yaw), dx = (-sn * f + cs * s) * v, dz = (-cs * f - sn * s) * v, r = .28, hit = (x, z) => x < r || z < r || x > room.w - r || z > room.d - r || room.solids.some(b => x > b[0] - r && x < b[2] + r && z > b[1] - r && z < b[3] + r); if (!hit(room.x + dx, room.z)) room.x += dx; if (!hit(room.x, room.z + dz)) room.z += dz; }
 // ---------- loop ----------
-let last = performance.now(), fr = 0, slow = 0;
+let last = performance.now(), fr = 0; gl.shadowMap.autoUpdate = false; back.updateMatrixWorld(true); for (const o of back.children) if (o !== sky && o !== lake) o.updateMatrixWorld = () => { };
 function frame(now) {
   if (edit.studio) { last = now; requestAnimationFrame(frame); return; } // the studio covers the city
   const ms = now - last, dt = Math.min(.05, ms / 1000); last = now; if (!bigOn && !P.busy) move(dt); fr++;
-  const calm = idle(); if (!document.hidden && !window.__noAdapt && calm) { slow = ms > 30 && ms < 500 ? slow + 1 : Math.max(0, slow - .5); if (slow > 90) { slow = 0; if (ratio > .75) gl.setPixelRatio(ratio = Math.max(.75, ratio - .25)); else gl.shadowMap.enabled = false; } }
+  const calm = idle(); govern(ms, calm);
   if (fr % 5 === 0) prompt();
-  if (room) { cam.position.set(room.x, 1.65, room.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); cam.near = .05; cam.far = 60; cam.updateProjectionMatrix(); gl.info.reset(); gl.clear(); gl.render(room.scene, cam); if (bigOn && fr % 3 === 0) drawMaps(); requestAnimationFrame(frame); return; }
+  if (room) { cam.position.set(room.x, 1.65, room.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); cam.near = .05; cam.far = 60; cam.updateProjectionMatrix(); gl.shadowMap.needsUpdate = true; gl.info.reset(); gl.clear(); gl.render(room.scene, cam); if (bigOn && fr % 3 === 0) drawMaps(); requestAnimationFrame(frame); return; }
   if (fr % 10 === 0 && !P.busy) stream(P.x, P.z); if (!P.busy) work(5, P.x, P.z);
   cam.position.set(P.x, P.y + EYE, P.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); CLOCK.value = now / 1000 % 3600;
+  me.x = P.x; me.z = P.z; sim.walkers.length = 0; if (!P.fly && !P.busy) sim.walkers.push(me); fleet.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z, P.yaw, P.pitch); // cars brake for whoever is on the street
   bus.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z);
-  const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4, sy = ground(sx, sz); sun.target.position.set(sx, sy, sz); sun.position.copy(SUN).multiplyScalar(350).add(sun.target.position);
+  const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4, sy = ground(sx, sz); if (fr % Q.every === 0 || sx !== sun.target.position.x || sz !== sun.target.position.z) gl.shadowMap.needsUpdate = true; sun.target.position.set(sx, sy, sz); sun.position.copy(SUN).multiplyScalar(350).add(sun.target.position);
   if (!P.busy) closeUp(); if (fr % 4 === 0) tick(1); if (fr % 3 === 0) drawMaps(); if (fr % 15 === 0 && !P.busy) { street(); history.replaceState(null, '', `#${P.x.toFixed(1)},${P.z.toFixed(1)},${P.yaw.toFixed(2)}`); }
   if (fr % 4 === 0) { cam.updateMatrixWorld(); edit.tick(keys.has('KeyE')); }
-  sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); gl.render(near, cam);
+  sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); cull(); gl.render(near, cam);
   requestAnimationFrame(frame);
 }
-window.walk = { edit, bus, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
+window.walk = { quality, get level() { return level; }, edit, bus, sim, fleet, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
 const due = await queue({ enter: to => { keys.clear(); drag = null; edit.enter(to); }, free: () => document.exitPointerLock?.() }); addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && e.code === 'KeyR' && !edit.studio && e.target.tagName !== 'INPUT' && !room && !busy) due.toggle(); });
 const spot = location.hash.slice(1).split(',').map(Number), pagoda = W.places.find(p => /pagoda/i.test(p[0]));
 if (spot.length === 3 && spot.every(Number.isFinite)) { await teleport(spot[0], spot[1]); P.yaw = spot[2]; } else if (pagoda) await teleport(pagoda[2], pagoda[3], pagoda[4], pagoda[5]); else await teleport(0, 0);

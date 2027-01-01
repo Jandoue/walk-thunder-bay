@@ -13,7 +13,7 @@ class B:
             try: t=[x for x in requests.get(f'http://127.0.0.1:{port}/json').json() if x['type']=='page'][0];break
             except Exception: time.sleep(.3)
         s.ws=websocket.create_connection(t['webSocketDebuggerUrl'],timeout=90);s.i=0;s.log=[]
-        s.c('Runtime.enable');s.c('Page.enable');s.c('Emulation.setDeviceMetricsOverride',width=w,height=h,deviceScaleFactor=1,mobile=False)
+        s.c('Runtime.enable');s.c('Page.enable');s.c('Network.enable');s.c('Network.setCacheDisabled',cacheDisabled=True);s.c('Emulation.setDeviceMetricsOverride',width=w,height=h,deviceScaleFactor=1,mobile=False)
     def c(s,m,**p):
         s.i+=1;s.ws.send(json.dumps(dict(id=s.i,method=m,params=p)));me=s.i
         while True:
@@ -36,6 +36,7 @@ class B:
             try:
                 if s.js('!!window.walk&&getComputedStyle(document.querySelector("#start")).display=="none"'): break
             except Exception: pass
+            if any('Error' in l and 'main.js' in l for l in s.log) and not s.js('!!window.walk'): raise SystemExit('page broke: '+s.log[0])
         return round(time.time()-t,1)
     def close(s):
         try: s.c('Browser.close')
