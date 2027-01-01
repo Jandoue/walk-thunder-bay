@@ -2,7 +2,7 @@ import * as T from 'three';
 import { TILE, groundPainter, paintMap } from './ground.js';
 import { wallMaterial, roofMaterial, groundMaterial, skyMaterial, waterMaterial, farMaterial, midMaterial, CLOCK, SUN, HAZE } from './materials.js';
 import { prepare, draw } from './edits.js';
-import { fetchPiece, node as hN, bare as gC } from './chunk.js';
+import { fetchPiece, node as hN, bare as gC, inside, footAt } from './chunk.js';
 import { plots } from './plot.js';
 import { inspector } from './inspect.js';
 import { queue } from './pending.js';
@@ -11,6 +11,7 @@ import { network, traffic } from './traffic.js';
 import { cars } from './cars.js';
 import { paths, crowd } from './people.js';
 import { people } from './crowd.js';
+import { town } from './town.js';
 import { search, unpack } from './places.js';
 import { wallGeo, roofGeo, roofCol } from './shapes.js';
 import { plan, lift, sunk, streetGeo } from './streets.js';
@@ -167,9 +168,14 @@ function* build(c) { // one chunk in small steps, so walking never stutters
   for (const t of tiles) detail(t); near.add(c.group); c.group.updateMatrixWorld(true); c.group.updateMatrixWorld = () => { }; /* nothing in it moves */ c.ready = true; maskD[c.j * W.nx + c.i] = 255; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = false;
 }
 const EDITS = await fetch('buildings.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : []).catch(e => (console.warn('buildings.json', e.message), [])); // buildings modelled from photos
+const ROADS = fetch('data/city/roads.json').then(r => r.json()), TOWN = Promise.all([fetch('data/city/town.json').then(r => r.json()), fetch('data/city/town.bin').then(r => r.arrayBuffer())]), PARKS = ROADS.then(o => { const m = new Map(), put = (x, z, a) => { for (const b of [-8, 8]) for (const e of [-8, 8]) { const k = Math.floor((x + b - W.x0) / C) * 100 + Math.floor((z + e - W.z0) / C), l = m.get(k); l ? l[l.length - 1] === a || l.includes(a) || l.push(a) : m.set(k, [a]); } };
+  const all = (p, a) => { for (let i = 0; i < p.length; i += 2) put(p[i], p[i + 1], a); }; for (const y of o.yards) all(y, { k: 'parking', hand: 1, p: [y] }); for (const [x, z, u, v, w] of o.cuts) { const L = Math.hypot(u - x, v - z) || 1, dx = (u - x) / L, dz = (v - z) / L, q = (s, h) => [x + dx * s - dz * h, z + dz * s + dx * h], p = [...q(w - .1, 4), ...q(w - .1, -4), ...q(w + 3, -3), ...q(L, -3), ...q(L, 3), ...q(w + 3, 3)]; all(p, { k: 'drive', fill: '#5f6163', hand: 1, top: 1, p: [p] }); }
+  for (const l of o.lots) if (l[3]) for (const [x, z, h] of l[1]) { const c = Math.sin(h), e = -Math.cos(h), p = [[2.55, 1.35], [2.55, -1.35], [-2.55, -1.35], [-2.55, 1.35]].flatMap(([a, b]) => [x + c * a - e * b, z + e * a + c * b]); put(x, z, { k: 'parking_space', hand: 1, p: [p] }); } return m; });
+function pave(c, l) { // the parking lots and their driveways that are not on the map: asphalt, lines, no trees
+  if (!l) return; const rings = []; for (const a of l) { c.d.areas.push({ ...a }); if (a.k !== 'parking_space') { const q = []; for (let i = 0; i < a.p[0].length; i += 2) q.push([a.p[0][i], a.p[0][i + 1]]); rings.push(q); } } const t = c.trees = c.trees.slice(); for (let i = 0; i < t.length; i += 6) { const x = c.x0 + t[i + 1] / 10, z = c.z0 + t[i + 2] / 10; if (rings.some(q => inside(q, x, z))) t[i + 3] = 0; } }
 async function fetchChunk(k, i, j) {
   const c = { k, i, j, x0: W.x0 + i * C, z0: W.z0 + j * C, tiles: [], group: new T.Group() }; chunks.set(k, c); pending++;
-  try { const [b, o] = await Promise.all([fetchPiece(i, j), get(`city/${i}_${j}.json`).then(r => r.json()).catch(e => (console.warn('city data', e.message), null))]), { d, ...rest } = b; Object.assign(c, rest); if (c.gone) return; c.d = d; if (o) addCivic(c, { ...o, shops: LOCAL.shops?.[i + '_' + j] }); claim(c, C); plots(c, EDITS); plan(c); prepare(c, EDITS, C); solidify(c); c.job = build(c); c.fails = 0; }
+  try { const [b, o] = await Promise.all([fetchPiece(i, j), get(`city/${i}_${j}.json`).then(r => r.json()).catch(e => (console.warn('city data', e.message), null))]), { d, ...rest } = b; Object.assign(c, rest); if (c.gone) return; c.d = d; if (o) addCivic(c, { ...o, shops: LOCAL.shops?.[i + '_' + j] }); pave(c, (await PARKS).get(k)); if (c.gone) return; claim(c, C); plots(c, EDITS); plan(c); prepare(c, EDITS, C); solidify(c); c.job = build(c); c.fails = 0; }
   catch (e) { chunks.delete(k); retry.set(k, performance.now() + 4000); console.warn('chunk', i, j, e.message); } finally { pending--; }
 }
 function drop(c) { c.gone = true; chunks.delete(c.k); near.remove(c.group); maskD[c.j * W.nx + c.i] = 0; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = true; const shared = new Set([...civicShapes, ...SHAPES.flat(), blob, spruce, low, lowC, cube, sea]); c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); const m = o.material; if (m && m.map && !m.userData.keep) { m.map.dispose(); m.dispose(); } }); for (const t of c.tiles) if (t.geo) t.geo.forEach(g => g && g.dispose()); }
@@ -234,7 +240,7 @@ function lows(c) { // when all of a map piece is far away, its trees are drawn i
 // ---------- quality: starts at what this machine managed last time, steps down when it is slow and tries one step up when it runs smoothly ----------
 const LEVELS = [{ ratio: 1.5, px: 4.2e6, tree: 1, shadow: 2048, every: 2, cars: 1, reach: 650, folk: 90, far: 1500 }, { ratio: 1.25, px: 2.9e6, tree: .9, shadow: 2048, every: 2, cars: 1, reach: 600, folk: 80, far: 1500 }, { ratio: 1, px: 2.1e6, tree: .7, shadow: 1024, every: 3, cars: .8, reach: 500, folk: 60, far: 1300 }, { ratio: 1, px: 1.5e6, tree: .6, shadow: 1024, every: 4, cars: .6, reach: 420, folk: 45, far: 1100 }, { ratio: 1, px: 1e6, tree: .5, shadow: 1024, every: 6, cars: .45, reach: 350, folk: 30, far: 950 }, { ratio: 1, px: 6.5e5, tree: .4, shadow: 0, every: 1e9, cars: .35, reach: 300, folk: 20, far: 800 }];
 let level = 0, Q = LEVELS[0], slowFor = 0, fineFor = 0, ceiling = 0;
-function quality(n, keep = true) { level = Math.max(0, Math.min(LEVELS.length - 1, n)); Q = LEVELS[level]; gl.setPixelRatio(Math.min(devicePixelRatio, Q.ratio, Math.sqrt(Q.px / (innerWidth * innerHeight)))); const on = Q.shadow > 0; if (gl.shadowMap.enabled !== on) gl.shadowMap.enabled = sun.castShadow = on; if (on && sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } gl.shadowMap.needsUpdate = true; if (sim) { sim.size = 3000 * Q.cars; sim.reach = Q.reach; folk.max = Q.folk; } if (keep) try { localStorage.quality = level; } catch { } }
+function quality(n, keep = true) { level = Math.max(0, Math.min(LEVELS.length - 1, n)); Q = LEVELS[level]; gl.setPixelRatio(Math.min(devicePixelRatio, Q.ratio, Math.sqrt(Q.px / (innerWidth * innerHeight)))); const on = Q.shadow > 0; if (gl.shadowMap.enabled !== on) gl.shadowMap.enabled = sun.castShadow = on; if (on && sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; } gl.shadowMap.needsUpdate = true; if (sim) { sim.reach = Q.reach; folk.max = Q.folk; } if (keep) try { localStorage.quality = level; } catch { } }
 function govern(ms, calm) { // ms: how long the last frame took
   if (document.hidden || window.__noAdapt || ms > 500) return; if (!calm) return; slowFor = ms > 27 ? slowFor + ms : Math.max(0, slowFor - ms); fineFor = ms < 20 ? fineFor + ms : Math.max(0, fineFor - ms * 8);
   if (slowFor > 1500 && level < LEVELS.length - 1) { ceiling = level + 1; slowFor = fineFor = 0; quality(level + 1); } else if (fineFor > 2e4 && level > ceiling) { slowFor = fineFor = 0; quality(level - 1); } }
@@ -247,12 +253,14 @@ function tick(n) {
   todo.sort((a, b) => a[0] - b[0]); for (const [, t, p] of todo.slice(0, n)) { const o = t.mesh.material.map; t.px = p; t.mesh.material.map = tex(t, p); o.dispose(); }
 }
 // ---------- traffic ----------
-const sim = traffic(network(await fetch('data/city/roads.json').then(r => r.json())), { drive(x, z) { let b = null, bd = 45; for (const c of around(x, z)) for (const q of c.drives || []) { if (q.used > performance.now() - 36e4) continue; const d = Math.hypot((q.p[0][0] + q.p[1][0]) / 2 - x, (q.p[0][1] + q.p[1][1]) / 2 - z); if (d < bd) { bd = d; b = q; } } if (!b) return null; b.used = performance.now(); const m = (u, v) => [(b.p[u][0] + b.p[v][0]) / 2, (b.p[u][1] + b.p[v][1]) / 2]; return [m(0, 1), m(2, 3)]; } }), me = { x: 0, z: 0 };
-const fleet = cars({ scene: near, sim, height: (x, z, y) => y === null ? ground(x, z) : surface(x, z, y), ready: (x, z) => !!at(x, z)?.ready });
-function wayIn(x, z, ox, oz) { // the nearest wall of a building on this side of the street
-  let L = []; for (const c of around(x, z)) { if (!c.solid) continue; for (const f of c.d.foot) { if (Math.abs(f[0] - x) > 90 || Math.abs(f[1] - z) > 90) continue; let b = null, bd = 34; for (let i = 0; i < f.length; i += 2) { const j = (i + 2) % f.length, w = Math.hypot(f[j] - f[i], f[j + 1] - f[i + 1]); if (w < 2.4) continue; const u = (f[i] + f[j]) / 2, v = (f[i + 1] + f[j + 1]) / 2, d = Math.hypot(u - x, v - z); if (d < bd && d > .6 && (u - x) * ox + (v - z) * oz > d * .45) { bd = d; b = [u, v]; } } if (b) L.push([bd, b]); } } L.sort((a, b) => a[0] - b[0]); L = L.slice(0, 3);
-  while (L.length) { const [[d, b]] = L.splice(Math.floor(Math.random() * L.length), 1); let free = true; for (let t = 1; t < d - .5 && free; t += 1.2) { const u = x + (b[0] - x) * t / d, v = z + (b[1] - z) * t / d; if (building(u, v) !== undefined) free = false; } if (free) return [b[0] + (b[0] - x) / d * .35, b[1] + (b[1] - z) / d * .35]; } return null; }
-const folk = crowd(paths(sim.net), sim, { door: wayIn, stops: () => around(P.x, P.z).flatMap(c => c.civic?.stops || []), buses: () => bus.doors }), walkers = people({ scene: near, folk, height: (x, z, y) => y === null ? ground(x, z) : surface(x, z, y), ready: (x, z) => !!at(x, z)?.ready }); sim.riders = folk;
+const net = network(await ROADS), me = { x: 0, z: 0 }, ADDR = []; function drive(h) { // the driveway of a home: { a: [x, z] at the street, b: at the house, who: the cars in it }
+  if (h.units > 1) return null; const c = at(h.x, h.z); if (!c?.ready) return null; if (h.seen === c) return h.gate; h.seen = c; h.gate = null; let b = null, bd = 9; for (const q of c.drives || []) { const d = Math.hypot(q.x - h.x, q.z - h.z); if (d < bd) { bd = d; b = q; } } if (!b) return null; const m = (u, v) => [(b.p[u][0] + b.p[v][0]) / 2, (b.p[u][1] + b.p[v][1]) / 2]; return h.gate = b.gate ||= { a: m(0, 1), b: m(2, 3), who: [] }; }
+const clock = (m => m ? (t => () => t + performance.now() / 1e3)(Date.parse(`${m[1]}:00-0${[...'45'].find(h => new Date(`${m[1]}:00-0${h}:00`).toLocaleTimeString('en-CA', { timeZone: 'America/Toronto', hourCycle: 'h23' }).startsWith(m[1].slice(11))) || 5}:00`) / 1e3) : () => Date.now() / 1e3)(location.search.match(/at=(\d{4}-\d\d-\d\dT\d\d:\d\d)/)); // ?at=2026-10-07T08:00 shows the city at that time
+const sim = traffic(net, { drive, now: clock }); const folks = town(...await TOWN, { net, now: clock, share: () => Q.cars, address: i => ADDR[i], drive });
+const fleet = cars({ scene: near, sim, town: folks, sight: () => Math.min(420, Q.reach * .65), height: (x, z, y) => y === null ? ground(x, z) : surface(x, z, y), ready: (x, z) => !!at(x, z)?.ready });
+function wayIn(p, x, z) { // the wall of that building nearest to where somebody comes from
+  const c = at(p.x, p.z); if (!c?.solid) return null; p.doors ||= {}; if (p.doors.c !== c) p.doors = { c, i: footAt(c, p.x, p.z) }; const f = c.d.foot[p.doors.i]; if (!f) return null; let b = null, bd = 1e9; for (let i = 0; i < f.length; i += 2) { const j = (i + 2) % f.length, w = Math.hypot(f[j] - f[i], f[j + 1] - f[i + 1]); if (w < 1.8) continue; const u = (f[i] + f[j]) / 2, v = (f[i + 1] + f[j + 1]) / 2, d = Math.hypot(u - x, v - z); if (d < bd) { bd = d; b = [u + (x - u) / d * .35, v + (z - v) / d * .35]; } } return b; }
+const folk = crowd(paths(net), sim, { town: folks, now: clock, reach: 300, door: wayIn, buses: () => bus.doors }), walkers = people({ scene: near, folk, town: folks, height: (x, z, y) => y === null ? ground(x, z) : surface(x, z, y), ready: (x, z) => !!at(x, z)?.ready }); sim.riders = folk; sim.slots = folks.slot; folks.connect(sim, folk);
 { let n = matchMedia('(pointer: coarse)').matches ? 2 : 0; try { const e = gl.getContext().getExtension('WEBGL_debug_renderer_info'), name = e ? gl.getContext().getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; if (/swiftshader|llvmpipe|basic render/i.test(name)) n = 5; else if (/intel|mali|adreno|radeon\(tm\) graphics/i.test(name) && !/arc/i.test(name)) n = Math.max(n, 2); if (localStorage.quality !== undefined) n = +localStorage.quality || 0; } catch { } if (!window.__noAdapt) quality(n, false); }
 const bus = buses({ sim, scene: near, table: 'data/city/buses.json', feeds: (await fetch('project.json').then(r => r.json()).catch(() => ({}))).buses, height: (x, z, y) => surface(x, z, y) });
 // ---------- maps and street name ----------
@@ -288,7 +296,7 @@ $('#zin').onclick = () => zoom(1.6, bigC.width / 2, bigC.height / 2); $('#zout')
 const LOCAL = await fetch('local/shops.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({})); W.places.push(...LOCAL.places || []); $('#menu').hidden = !LOCAL.shops; // names this copy may show but the project may not publish
 try { W.places.push(...await get('city/places.json').then(r => r.json())); } catch (e) { console.warn('city places', e.message); }
 W.places.push(...landmarkPlaces());
-get('city/addresses.json').then(r => r.json()).then(o => { for (const p of unpack(o)) W.places.push(p); if (q.value) find(); }).catch(e => console.warn('addresses', e.message)); // arrives while you walk
+get('city/addresses.json').then(r => r.json()).then(o => { for (const [st, l] of Object.entries(o)) for (const a of l) ADDR.push(a[0] + ' ' + st); for (const p of unpack(o)) W.places.push(p); if (q.value) find(); }).catch(e => console.warn('addresses', e.message)); // arrives while you walk
 const q = $('#q'), res = $('#res'), lookup = search(W.places); let hits = [], sel = 0;
 const find = () => { hits = lookup(q.value, 9).hits; sel = 0; show(q.value.trim()); };
 const show = typed => { res.replaceChildren(...hits.map((h, i) => { const b = document.createElement('button'); b.textContent = h[0]; b.className = i === sel ? 'on' : ''; b.onclick = () => pick(h); return b; })); if (typed && !hits.length) res.textContent = 'No match in Thunder Bay'; };
@@ -296,7 +304,7 @@ const pick = h => { teleport(h[2], h[3], h[4], h[5]); q.value = ''; hits = []; s
 q.oninput = find; q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && hits[sel]) pick(hits[sel]); else if (e.key === 'Escape') { q.value = ''; find(); q.blur(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(1); } };
 // ---------- input ----------
 const cv = $('#c'), touch = matchMedia('(pointer:coarse)').matches; if (touch) document.body.classList.add('touch');
-const edit = inspector({ bus, fleet, walkers, touch, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
+const edit = inspector({ bus, fleet, walkers, town: folks, touch, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
 const lock = () => { if (!touch && !edit.on) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } };
 const look = (dx, dy, k) => { P.yaw -= dx * k; P.pitch = Math.max(-1.5, Math.min(1.5, P.pitch - dy * k)); };
 let drag = null, down = null;
@@ -333,7 +341,7 @@ function frame(now) {
   if (room) { cam.position.set(room.x, 1.65, room.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); cam.near = .05; cam.far = 60; cam.updateProjectionMatrix(); gl.shadowMap.needsUpdate = true; gl.info.reset(); gl.clear(); gl.render(room.scene, cam); if (bigOn && fr % 3 === 0) drawMaps(); requestAnimationFrame(frame); return; }
   if (fr % 10 === 0 && !P.busy) stream(P.x, P.z); if (!P.busy) work(5, P.x, P.z);
   cam.position.set(P.x, P.y + EYE, P.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); CLOCK.value = now / 1000 % 3600;
-  me.x = P.x; me.z = P.z; sim.walkers.length = 0; if (!P.fly && !P.busy) sim.walkers.push(me); const sec = ms < 1000 ? ms / 1000 : 1; folk.tick(Math.min(sec, .25), P.x, P.z); walkers.tick(Math.min(sec, .25), P.x, P.z, P.yaw, P.pitch); fleet.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z, P.yaw, P.pitch); // cars brake for whoever is on the street
+  me.x = P.x; me.z = P.z; sim.walkers.length = 0; if (!P.fly && !P.busy) sim.walkers.push(me); const sec = ms < 1000 ? ms / 1000 : 1; if (!folks.filled) folks.sort(P.x, P.z); folks.tick(chunks.size && idle() ? 7 : 3); folk.tick(Math.min(sec, .25), P.x, P.z); walkers.tick(Math.min(sec, .25), P.x, P.z, P.yaw, P.pitch); fleet.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z, P.yaw, P.pitch); // cars brake for whoever is on the street
   bus.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z);
   const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4, sy = ground(sx, sz); if (fr % Q.every === 0 || sx !== sun.target.position.x || sz !== sun.target.position.z) gl.shadowMap.needsUpdate = true; sun.target.position.set(sx, sy, sz); sun.position.copy(SUN).multiplyScalar(350).add(sun.target.position);
   if (!P.busy) closeUp(); if (fr % 4 === 0) tick(1); if (fr % 3 === 0) drawMaps(); if (fr % 15 === 0 && !P.busy) { street(); history.replaceState(null, '', `#${P.x.toFixed(1)},${P.z.toFixed(1)},${P.yaw.toFixed(2)}`); }
@@ -341,7 +349,7 @@ function frame(now) {
   sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); cull(); gl.render(near, cam);
   requestAnimationFrame(frame);
 }
-window.walk = { quality, get level() { return level; }, edit, bus, sim, fleet, folk, walkers, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
+window.walk = { quality, get level() { return level; }, edit, bus, sim, fleet, folk, town: folks, walkers, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
 const due = await queue({ enter: to => { keys.clear(); drag = null; edit.enter(to); }, free: () => document.exitPointerLock?.() }); addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && e.code === 'KeyR' && !edit.studio && e.target.tagName !== 'INPUT' && !room && !busy) due.toggle(); });
 const spot = location.hash.slice(1).split(',').map(Number), pagoda = W.places.find(p => /pagoda/i.test(p[0]));
 if (spot.length === 3 && spot.every(Number.isFinite)) { await teleport(spot[0], spot[1]); P.yaw = spot[2]; } else if (pagoda) await teleport(pagoda[2], pagoda[3], pagoda[4], pagoda[5]); else await teleport(0, 0);
