@@ -1,0 +1,21 @@
+name: Add or fix a building
+description: Send a photo and say what it should look like
+labels: [building]
+body:
+  - type: input
+    id: address
+    attributes: { label: Address or place name, placeholder: 778 James Street North }
+    validations: { required: true }
+  - type: textarea
+    id: photo
+    attributes: { label: Photo, description: Drag your own photo in here. No Street View pictures. }
+    validations: { required: true }
+  - type: textarea
+    id: wish
+    attributes: { label: What should be right about it?, placeholder: "Green metal roof, sign says ..., door on the left" }
+  - type: checkboxes
+    id: rights
+    attributes:
+      label: Permission
+      options:
+        - { label: "I took this photo, or its licence allows using it here", required: true }

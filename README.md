@@ -1,0 +1,73 @@
+# Walk Thunder Bay
+
+Thunder Bay, Ontario as a walkable 3D page in the browser, 19.2 x 22.4 km from Current River to Westfort, built on the fly from open data.
+The look sits between realistic and cartoony: true places, heights and street rules, clean shapes, soft textures.
+
+**Want to add your house, shop or school? See [CONTRIBUTING.md](CONTRIBUTING.md).** One small file per building.
+
+Run: `node server.js` (Node 18+, nothing to install) and open http://localhost:8091/, or `docker compose up -d`. Files in `public/` are served live: edit, then reload the page (`server.js` changes need `docker restart thunder-bay-walk`).
+
+## How it loads
+The city is cut into 800 m chunks (`public/data/c/<i>_<j>.bin.gz`). The page loads chunks within 1.5 km of you and drops them past 2 km.
+Further out you see `mid.bin` (40 m terrain) coloured by `air.jpg` (5 m picture), tall and very large buildings from `tall.bin`, and
+`far.bin` for the hills, the Sleeping Giant and Pie Island. `world.json` holds the search list and map labels, `map.png` the M map.
+
+## Add a building
+Open `studio.html`, or press P in the city for edit mode: point at a house to see its JSON, click it to open it in the studio.
+
+### Connecting the Send to GitHub button
+1. Put the repository in `public/project.json`: `{ "repo": "owner/name", "branch": "main" }`.
+2. On GitHub, make a fine-grained token for that one repository with **Contents** and **Pull requests** set to read and write. Put it in `.env` as `GITHUB_TOKEN=...` and run `docker compose up -d`.
+
+The server (`tools/submit.js`) checks the model and opens the pull request in the name of the token's owner. It never merges. The token stays on the server; limits are 10 models an hour per visitor and 60 in total. On a host that only serves files, the button opens GitHub's own page with the file filled in instead.
+1. Type the address. The house loads on a small cutout of its surroundings; drag to look around it.
+2. Press **Copy prompt** and give it to any AI that can see pictures, with your photo.
+3. Paste the JSON it answers. Your model takes the place of the house at once, and problems are listed in plain words.
+
+The model covers the whole plot: house, driveway, fences, trees, hedges, gardens, hydrants and poles. The prompt starts from what open data says is there, and your JSON overrides it.
+Drag a tree or fire hydrant in the viewer to fine-tune it; the JSON follows.
+
+Looks right? Save it in `public/buildings/` under the name the viewer shows, and push it.
+Everything runs in your browser. Semi-detached houses, two buildings on the map, load as one.
+Maintainers: `"repo": "owner/name"` in `public/project.json` makes the viewer link to the right place on GitHub.
+
+## Data
+| What | Source |
+|---|---|
+| Addresses (about 44,000) | City of Thunder Bay Municipal Address layer (Open Data Licence 1.0), `tools/fetch_addresses.sh` then `tools/py.sh tools/addresses.py` -> `public/data/city/addresses.json`; run `addresses.py` again after every `tools/build.py` |
+| Streets, footprints, names, rivers, piers, rail | OpenStreetMap (ODbL), `raw/osm/city1-4.json` |
+| Ground, building heights and roof shapes, trees, bridge heights | NRCan HRDEM LiDAR, Thunder Bay 2024, 1 m |
+| Distant hills | NRCan MRDEM-30, averaged to 120 m |
+
+The credits at the bottom of the page are required by both licences; keep them.
+
+Invented, not data: wall colours and materials, windows, doors, storefronts, tree species (slim crowns = spruce),
+road widths where only a lane count exists, sidewalks on built-up streets with none mapped.
+Footprints with no height in the 2024 LiDAR are left out. Thick bush keeps at most 520 trees per 200 m square, with wider crowns.
+Rivers and ponds above lake level are painted on the ground and cannot be walked into.
+
+## Kept out of the repository
+`public/local/` is read when it is there and is never committed: `shops.json` (restaurant names that may not be republished) and `buildings/` (models for your own copy only, for example made from Street View, whose terms do not allow it here). Without the folder everything works, with fewer shop signs.
+
+## Rebuild
+1. `docker build -t tbay-walk-tools - < tools/Dockerfile`
+2. `raw/osm/fetch_city.sh` (map), `tools/py.sh tools/fetch_dem.py` (LiDAR, about 5 minutes, resumable), `tools/py.sh tools/fetch_dem.py far`
+3. `tools/py.sh tools/build.py` (all chunks, 10-15 minutes), or `tools/py.sh tools/build.py 15_12 14_12` for single chunks (under a minute)
+
+Area and chunk size are in `tools/area.py`.
+
+## Tests (headless Chromium)
+`python3 tools/test/play.py` controls; `bots.py 0 2` and `bots.py 1 2` side by side: collision in 18 neighbourhoods and every bridge;
+`shots.py` screenshots to `dbg/`.
+
+## Layers on top of the generated city
+- **Streets** (`public/streets.js`): real cross-sections (crowned asphalt, 15 cm curb, 2.1 m grass boulevard, 1.6 m sidewalk; curb and wide walk downtown; gravel shoulder on rural roads), lowered at driveways and crosswalks. At intersections (`corners()`) sidewalks run on to the curb with a ramp, and stop signs move to the corner with a stop line. It also holds the **placement rules**: map data is only a guide, `place()` moves each tree, pole, hydrant and sign to the nearest spot a city would use, or drops it if that is inside a building. Driveways and most street lights are invented by rule.
+- **City data** (`tools/civic.py` -> `public/data/city/`, drawn by `public/civic.js`): City of Thunder Bay open data gathered in Jandoue/Thunder-Bay (`raw/civic/`): tree species, hydrants, signs, poles, crosswalks, rails, bus stops (Nov 2019), restaurants, heritage and trail names. Signs are from Feb 2020. Hydrant colour and sign artwork are guesses. **Run it after every `tools/build.py`** (tree species are matched by position in the chunk file).
+- **Buildings from photos** (`public/buildings/*.json`, one per building, format in `tools/EDITS.md`): the server picks up new files by itself; a broken file is skipped and reported. `node tools/buildings.js` checks them, also against the measured walls.
+- **Model viewer** (`public/studio.html`, `studio.js`, `prompt.js`, `check.js`): see above. `public/chunk.js` reads the city pieces for the city, the viewer and the checks.
+- **Landmarks** (`public/landmarks.js`, `public/landmarks.json` from `tools/elevators.py`): 18 grain elevators measured on the LiDAR, the Pagoda, and the Finnish Labour Temple with the Hoito as it stood before the December 2021 fire. Lettering, colours and window patterns come from looking at photos; no photo is used as a texture.
+- **Trees and grass** (`public/trees.js`): three tree shapes; the nearest 90 are drawn in full detail. Broadleaf trees are kept pruned above head height.
+- **Textures** (`public/tex/`, baked by `tools/textures.py`): ambientCG scans (CC0) used as soft surface detail; the map still decides every colour.
+- **Interiors** (`public/rooms.js`): a door with `"enter":"dominos"` opens a typical, not surveyed, interior.
+
+The exact attribution wording in the City's open data licence has not been confirmed; the page credits the City by name with a link. Check it before publishing outside the LAN.

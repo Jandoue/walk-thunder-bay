@@ -1,0 +1,8 @@
+raw/
+public/local/
+public/buildings.json
+dbg/
+node_modules/
+.env
+__pycache__/
+submissions/

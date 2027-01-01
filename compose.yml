@@ -1,0 +1,11 @@
+services:
+  thunder-bay-walk:
+    image: node:22-alpine
+    container_name: thunder-bay-walk
+    restart: unless-stopped
+    user: node
+    working_dir: /app
+    command: node server.js
+    environment: { HOST: 0.0.0.0, PORT: "8091", GITHUB_TOKEN: "${GITHUB_TOKEN:-}" }   # the token is for the studio's Send to GitHub button
+    volumes: ["./server.js:/app/server.js:ro", "./package.json:/app/package.json:ro", "./tools/buildings.js:/app/tools/buildings.js:ro", "./tools/submit.js:/app/tools/submit.js:ro", "./public:/app/public:ro"]
+    ports: ["${BIND:-127.0.0.1}:8091:8091"]   # set BIND in .env to share it on your network

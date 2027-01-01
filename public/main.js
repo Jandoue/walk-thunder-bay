@@ -1,0 +1,316 @@
+import * as T from 'three';
+import { TILE, groundPainter, paintMap } from './ground.js';
+import { wallMaterial, roofMaterial, groundMaterial, skyMaterial, waterMaterial, farMaterial, midMaterial, CLOCK, SUN, HAZE } from './materials.js';
+import { prepare, draw } from './edits.js';
+import { fetchPiece, node as hN, bare as gC } from './chunk.js';
+import { plots } from './plot.js';
+import { editMode } from './editmode.js';
+import { search, unpack } from './places.js';
+import { wallGeo, roofGeo, roofCol } from './shapes.js';
+import { plan, lift, sunk, streetGeo } from './streets.js';
+import { SHAPES, PLAYER, REACH as LAWN, CELL as GCELL, leafMaterial, grassMaterial, grassCell } from './trees.js';
+import { claim, skyline, hides, drawLandmarks, landmarkPlaces } from './landmarks.js';
+import { merge as addCivic, draw as drawCivic, shared as civicShapes } from './civic.js';
+const $ = s => document.querySelector(s), go = $('#go');
+const get = async f => { const r = await fetch('data/' + f); if (!r.ok) throw new Error(f + ' ' + r.status); return r; }, bin = async (f, A) => new A(await (await get(f)).arrayBuffer());
+const load = Promise.all([get('world.json').then(r => r.json()), bin('mid.bin', Uint16Array), bin('far.bin', Uint16Array), bin('tall.bin', Float32Array), new T.TextureLoader().loadAsync('data/air.jpg'), new T.ImageLoader().loadAsync('data/map.png')]);
+let gl; try { gl = new T.WebGLRenderer({ canvas: $('#c'), antialias: true, powerPreference: 'high-performance' }); } catch (e) { go.textContent = 'This browser has 3D graphics (WebGL) turned off'; throw e; }
+let W, midH, farH, tallB, airT, mapI;
+try { [W, midH, farH, tallB, airT, mapI] = await load; } catch (e) { go.textContent = 'Could not load the city. Reload to try again.'; throw e; }
+const C = W.C, TN = C / 2 + 3, NT = C / TILE, MW = W.nx * C / 40, MH = W.nz * C / 40; // chunk nodes are 2 m apart with one spare node on every side
+gl.toneMapping = T.ACESFilmicToneMapping; gl.toneMappingExposure = 1.05; gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.autoClear = false; gl.info.autoReset = false;
+let ratio = Math.min(devicePixelRatio, 1.5); gl.setPixelRatio(ratio);
+const cam = new T.PerspectiveCamera(68, 1, .1, 5000), near = new T.Scene(), back = new T.Scene(); cam.rotation.order = 'YXZ';
+near.fog = new T.FogExp2(HAZE, .00013); back.fog = new T.FogExp2(HAZE, .00006);
+const sky = new T.Mesh(new T.SphereGeometry(60000, 32, 24), skyMaterial()); back.add(sky);
+{ const pm = new T.PMREMGenerator(gl), s = new T.Scene(), m = new T.Mesh(new T.SphereGeometry(50, 24, 16), skyMaterial()); s.add(m); near.environment = back.environment = pm.fromScene(s, 0, .1, 100).texture; near.environmentIntensity = back.environmentIntensity = .4; pm.dispose(); }
+const sun = new T.DirectionalLight('#fff0d8', 3.1), hemi = new T.HemisphereLight('#dfe5e6', '#8d866a', 1.35); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .08;
+Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 10, far: 700 }); near.add(sun, sun.target, hemi);
+{ const s = new T.DirectionalLight('#fff0d8', 3.1); s.position.copy(SUN); back.add(s, hemi.clone()); }
+const rnd = s => { const v = Math.sin(s * 91.3458) * 47453.5453; return v - Math.floor(v); };
+
+// ---------- chunks ----------
+const chunks = new Map(), have = new Set(W.have.map(([i, j]) => i * 100 + j)), ck = (x, z) => Math.floor((x - W.x0) / C) * 100 + Math.floor((z - W.z0) / C), at = (x, z) => { const c = chunks.get(ck(x, z)); return c && c.solid ? c : null; };
+const around = (x, z) => { const i = Math.floor((x - W.x0) / C), j = Math.floor((z - W.z0) / C), l = []; for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) { const c = chunks.get(a * 100 + b); if (c && c.solid) l.push(c); } return l; };
+const midAt = (x, z) => { const u = Math.max(0, Math.min(MW - 1.001, (x - W.x0) / 40 - .5)), v = Math.max(0, Math.min(MH - 1.001, (z - W.z0) / 40 - .5)), i = u | 0, j = v | 0, a = u - i, b = v - j, h = (i, j) => midH[j * MW + i] / 100 + 170; return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
+const gS = (c, x, z) => gC(c, x, z) + lift(c, x, z), ground = (x, z) => { const c = at(x, z); return c ? gS(c, x, z) : midAt(x, z); }; // gC: bare ground, gS: with the built street on it
+const grid = step => { // uv + index with a skirt hiding cracks between detail levels
+  const n = TILE / 2 / step + 1, uv = [], ix = []; for (let j = -1; j <= n; j++) for (let i = -1; i <= n; i++) uv.push(Math.min(n - 1, Math.max(0, i)) / (n - 1), 1 - Math.min(n - 1, Math.max(0, j)) / (n - 1));
+  const m = n + 2; for (let j = 0; j < m - 1; j++) for (let i = 0; i < m - 1; i++) { const a = j * m + i; ix.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }
+  return { step, n, uv: new Float32Array(uv), ix: new Uint16Array(ix) };
+};
+const LOD = [grid(1), grid(5)];
+function tileGeo(c, ti, tj, l, dip) {
+  const { step, n, uv, ix } = LOD[l], i0 = ti * TILE / 2, j0 = tj * TILE / 2, m = n + 2, p = new Float32Array(m * m * 3), q = new Float32Array(m * m * 3); let k = 0;
+  for (let b = -1; b <= n; b++) for (let a = -1; a <= n; a++, k += 3) {
+    const A = Math.min(n - 1, Math.max(0, a)), B = Math.min(n - 1, Math.max(0, b)), i = i0 + A * step, j = j0 + B * step;
+    p[k] = i * 2 + c.x0; p[k + 1] = hN(c, i, j) - (A !== a || B !== b ? 2 : 0); p[k + 2] = j * 2 + c.z0; if (dip && sunk(c, p[k], p[k + 2])) p[k + 1] -= .45; const nx = hN(c, i - 1, j) - hN(c, i + 1, j), nz = hN(c, i, j - 1) - hN(c, i, j + 1), L = Math.hypot(nx, 4, nz); q[k] = nx / L; q[k + 1] = 4 / L; q[k + 2] = nz / L;
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setAttribute('normal', new T.BufferAttribute(q, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setIndex(new T.BufferAttribute(ix, 1)); g.computeBoundingSphere(); return g;
+}
+const tex = (t, px) => { const x = new T.CanvasTexture(t.c.paint(t.i, t.j, px)); x.colorSpace = T.SRGBColorSpace; x.anisotropy = 8; return x; };
+const maskD = new Uint8Array(W.nx * W.nz), mask = new T.DataTexture(maskD, W.nx, W.nz, T.RedFormat); mask.unpackAlignment = 1; mask.needsUpdate = true;
+const water = waterMaterial(), sea = new T.PlaneGeometry(C, C).rotateX(-Math.PI / 2);
+// buildings: shared by loaded chunks and by the distant skyline
+const MAT = { wall: wallMaterial(), roof: roofMaterial(), wallFar: wallMaterial(true), roofFar: roofMaterial(true) };
+{ // distant ground: 40 m grid, real colours
+  airT.colorSpace = T.SRGBColorSpace; airT.anisotropy = 8; const m = midMaterial(airT, mask, W), S = 40;
+  const X = i => i <= 0 ? W.x0 : i >= MW - 1 ? W.x1 : W.x0 + (i + .5) * 40, Z = j => j <= 0 ? W.z0 : j >= MH - 1 ? W.z1 : W.z0 + (j + .5) * 40, y = (i, j) => midH[Math.min(MH - 1, Math.max(0, j)) * MW + Math.min(MW - 1, Math.max(0, i))] / 100 + 170;
+  for (let b = 0; b < MH; b += S) for (let a = 0; a < MW; a += S) { const w = Math.min(S, MW - 1 - a), h = Math.min(S, MH - 1 - b); if (w < 1 || h < 1) continue; const p = [], n = [], uv = [], ix = []; for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) { const u = a + i, v = b + j, x = X(u), z = Z(v), dx = y(u - 1, v) - y(u + 1, v), dz = y(u, v - 1) - y(u, v + 1), L = Math.hypot(dx, 80, dz), k = j * (w + 1) + i; p.push(x, y(u, v) - .8, z); n.push(dx / L, 80 / L, dz / L); uv.push((x - W.x0) / (W.x1 - W.x0), 1 - (z - W.z0) / (W.z1 - W.z0)); if (i < w && j < h) ix.push(k, k + w + 1, k + 1, k + 1, k + w + 1, k + w + 2); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix); back.add(new T.Mesh(g, m)); }
+}
+const tall = new Map(); for (const [i, j, a, n, b, m] of W.tall) { const g = new T.Group(), seq = (o, c) => Array.from({ length: c / 10 }, (_, k) => o + k * 10); const gone = hides(tallB, seq(a, n)); g.add(new T.Mesh(wallGeo(tallB, seq(a, n).filter(k => !gone.has(tallB[k + 9] >> 5))), MAT.wallFar), new T.Mesh(roofGeo(tallB, seq(W.tallWalls + b, m).filter(k => !gone.has(tallB[k + 9] >> 3))), MAT.roofFar)); back.add(g); tall.set(i * 100 + j, g); }
+for (const [k, l] of skyline(W)) { let g = tall.get(k); if (!g) { g = new T.Group(); back.add(g); tall.set(k, g); } g.add(...l); } // grain elevators seen from across the harbour
+const lake = new T.Mesh(new T.RingGeometry(1, 90000, 96, 50).rotateX(-Math.PI / 2), water); lake.position.y = W.lake; lake.frustumCulled = false; back.add(lake);
+{ // regional terrain
+  const F = W.far, n = F.n, p = new Float32Array(n * n * 3), ix = [];
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { let h = farH[k] / 10 + 170; p.set([F.x + (i + .5) * F.d, (h < 184.6 ? 176 : h) - 1.5, F.z + (j + .5) * F.d], k * 3); if (i < n - 1 && j < n - 1) ix.push(k, k + n, k + 1, k + 1, k + n, k + n + 1); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new T.Mesh(g, farMaterial(W)); m.frustumCulled = false; back.add(m);
+}
+// ---------- trees ----------
+const merge = gs => { const o = new T.BufferGeometry(); for (const [k, n] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) o.setAttribute(k, new T.Float32BufferAttribute(gs.flatMap(g => { g = g.index ? g.toNonIndexed() : g; return [...g.attributes[k].array]; }), n)); return o; };
+const tint = (g, c, f) => { const p = g.attributes.position, a = []; for (let i = 0; i < p.count; i++) { const k = f ? f(p.getY(i), i) : 1; a.push(c.r * k, c.g * k, c.b * k); } g.setAttribute('color', new T.Float32BufferAttribute(a, 3)); return g; };
+const bark = new T.Color('#a39482'), white = new T.Color('#ffffff');
+const trunk = (h, r) => { const g = new T.CylinderGeometry(r * .6, r, h, 6).translate(0, h / 2, 0), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, .5, .985); return tint(g, bark); };
+// unit trees: height 1, crown radius 1 (x/z), scaled per tree from the LiDAR measurement
+const cone = (r, h, y) => { const g = new T.ConeGeometry(r, h, 9).translate(0, y + h / 2, 0), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, .5, .985); return tint(g, white, yy => .5 + .55 * yy); };
+const spruce = merge([trunk(.2, .09), cone(1, .36, .1), cone(.84, .32, .27), cone(.66, .29, .43), cone(.47, .25, .59), cone(.28, .25, .75)]);
+const blob = (() => { const g = new T.IcosahedronGeometry(1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = .8 + .3 * rnd(Math.round(p.getX(i) * 50) + Math.round(p.getY(i) * 50) * 3.1 + Math.round(p.getZ(i) * 50) * 7.7); p.setXYZ(i, p.getX(i) * k, .63 + p.getY(i) * .36 * k, p.getZ(i) * k); } g.computeVertexNormals(); const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, .5, .985); return merge([trunk(.45, .07), tint(g, white, y => .2 + .42 * y)]); })();
+const leafM = leafMaterial(CLOCK, SUN, true), heroM = leafMaterial(CLOCK, SUN), solidM = new T.MeshLambertMaterial({ vertexColors: true });
+const low = tint((() => { const g = new T.IcosahedronGeometry(1, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * .95, .6 + p.getY(i) * .4, p.getZ(i) * .95); g.computeVertexNormals(); return g; })(), white, y => .2 + .42 * y), lowC = tint(new T.ConeGeometry(1, .92, 5).translate(0, .54, 0), white, y => .5 + .55 * y);
+const m4 = new T.Matrix4(), quat = new T.Quaternion(), up = new T.Vector3(0, 1, 0), tcol = new T.Color(), v3 = new T.Vector3(), s3 = new T.Vector3();
+function plant(t, l, con, v) { // one tile's leafy trees or conifers, as near / middle / far meshes sharing the same placements
+  const c = t.c, n = l.length, M = new T.InstancedBufferAttribute(new Float32Array(n * 16), 16), K = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+  l.forEach((i, k) => { const x = c.x0 + c.trees[i + 1] / 10, z = c.z0 + c.trees[i + 2] / 10, h = c.trees[i + 3] / 100, r = c.trees[i + 4] / 100; m4.compose(v3.set(x, gS(c, x, z) - .1, z), quat.setFromAxisAngle(up, rnd(i) * 6.28), s3.set(r, h + .3, r)).toArray(M.array, k * 16); const sp = c.species?.[i / 6]; sp ? tcol.setHSL(sp[1] + rnd(i + 3) * .025, sp[2], sp[3] * (.9 + rnd(i + 5) * .25)) : con ? tcol.setHSL(.29 + rnd(i + 3) * .07, .30, .15 + rnd(i + 5) * .06) : tcol.setHSL(.215 + rnd(i + 3) * .075, .42, .27 + rnd(i + 5) * .10); tcol.toArray(K.array, k * 3); });
+  (t.inst ||= []).push({ v, M: M.array, K: K.array, n });
+  (con ? [[SHAPES[v][1], leafM], [spruce, solidM], [lowC, solidM]] : [[SHAPES[v][1], leafM], [blob, solidM], [low, solidM]]).forEach(([g, m], q) => { const o = new T.InstancedMesh(g, m, 1); o.count = n; o.instanceMatrix = M; o.instanceColor = K; o.boundingSphere = t.ball; o.castShadow = q < 2; o.receiveShadow = !q; o.visible = false; c.group.add(o); t.trees[q].push(o); });
+  t.nTrees += n;
+}
+// ---------- signs, signals, lamps, decks, fences ----------
+function textMesh(items, { cw, ch, cols, bg, fg, font }, into) {
+  if (!items.length) return; // items: [text, corner positions (4 x 3)]
+  const names = [...new Set(items.map(i => i[0]))], rows = Math.ceil(names.length / cols), cv = document.createElement('canvas'); cv.width = cw * cols; cv.height = ch * rows; const g = cv.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle';
+  names.forEach((n, i) => { const x = i % cols * cw, y = (i / cols | 0) * ch; g.fillStyle = typeof bg === 'function' ? bg(n) : bg; g.fillRect(x, y, cw, ch); g.fillStyle = fg; g.font = font; g.fillText(n, x + cw / 2, y + ch * .53, cw * .92); });
+  const p = [], uv = [], ix = [], n2 = []; for (const [n, c, nx, nz] of items) { const i = names.indexOf(n), x = i % cols / cols, y = 1 - (i / cols | 0) / rows, v = p.length / 3, e = .002; p.push(...c); uv.push(x + e, y - 1 / rows + e, x + 1 / cols - e, y - 1 / rows + e, x + 1 / cols - e, y - e, x + e, y - e); for (let k = 0; k < 4; k++) n2.push(nx, 0, nz); ix.push(v, v + 1, v + 2, v, v + 2, v + 3); }
+  const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; const o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(p, 3)); o.setAttribute('normal', new T.Float32BufferAttribute(n2, 3)); o.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); o.setIndex(ix); into.add(new T.Mesh(o, new T.MeshLambertMaterial({ map: t })));
+}
+const face = (x, y, z, nx, nz, w, h) => { const tx = nz * w / 2, tz = -nx * w / 2; return [x - tx, y - h / 2, z - tz, x + tx, y - h / 2, z + tz, x + tx, y + h / 2, z + tz, x - tx, y + h / 2, z - tz]; };
+const cube = new T.BoxGeometry(1, 1, 1), plain = new T.MeshLambertMaterial(), deckM = ['#8f8676', '#77797b'].map(color => new T.MeshLambertMaterial({ color, side: T.DoubleSide }));
+function furniture(c) {
+  const d = c.d, G = (x, z) => gS(c, x, z), poles = [], blades = [], box = (x, y, z, sx, sy, sz, r, k) => poles.push([x, y, z, sx, sy, sz, r || 0, k]);
+  textMesh(d.signs.map(([n, x, y, z, nx, nz, w]) => [n, face(x, y, z, nx, nz, w, Math.min(.75, w * .19)), nx, nz]), { cw: 512, ch: 96, cols: 4, fg: '#fbf7ee', font: '600 50px Georgia,serif', bg: n => ['#2c3e46', '#6b2f2a', '#2f4a38', '#3a3347', '#7a5526', '#26282b'][n.length % 6] }, c.group);
+  for (const [x, z, n1, a1, n2, a2] of d.corners) { const y = G(x, z); box(x, y + 1.45, z, .06, 2.9, .06, 0, '#8d9193'); [[n1, a1, 2.72], [n2, a2, 2.96]].forEach(([n, a, h]) => { const w = Math.max(.75, n.length * .068); for (const s of [1, -1]) { const nx = -Math.sin(a) * s, nz = Math.cos(a) * s; blades.push([n, face(x + nx * .035, y + h, z + nz * .035, nx, nz, w, .2), nx, nz]); } }); }
+  textMesh(blades, { cw: 512, ch: 72, cols: 4, bg: '#1d6b45', fg: '#fff', font: '600 46px system-ui,sans-serif' }, c.group);
+for (const [x, z, a, w] of d.signals) for (const s of [1, -1]) { const dx = Math.cos(a) * s, dz = Math.sin(a) * s, o = w / 2 + 1.3, px = x + dx * 9 - dz * o, pz = z + dz * 9 + dx * o, y = G(px, pz), L = o + .5; box(px, y + 2.9, pz, .16, 5.8, .16, 0, '#7d8184'); box(px + dz * L / 2, y + 5.6, pz - dx * L / 2, .1, .1, L, -a, '#7d8184'); const hx = px + dz * L, hz = pz - dx * L; box(hx, y + 5.3, hz, .34, 1.05, .36, -a, '#d3a326'); ['#c22a20', '#5b4a16', '#1b3f2a'].forEach((c, i) => box(hx - dx * .18, y + 5.63 - i * .33, hz - dz * .18, .04, .22, .22, -a, c)); }
+for (const [x, z] of d.lamps) { const y = G(x, z); box(x, y + 2.1, z, .12, 4.2, .12, 0, '#2c3032'); box(x, y + 4.35, z, .34, .46, .34, 0, '#ece4c9'); }
+for (const l of d.lines) for (let i = 0; i + 3 < l.p.length; i += 2) { const [a, b, c, d] = l.p.slice(i, i + 4), L = Math.hypot(c - a, d - b), n = Math.ceil(L / 6), h = l.k === 'hedge' ? 1.3 : 1.15; for (let k = 0; k < n; k++) { const t = (k + .5) / n, x = a + (c - a) * t, z = b + (d - b) * t; box(x, G(x, z) + h / 2, z, L / n, h, l.k === 'hedge' ? .8 : l.k === 'wall' ? .3 : .05, -Math.atan2(d - b, c - a), l.k === 'hedge' ? '#4c6435' : l.k === 'wall' ? '#98948a' : '#8b8272'); } }
+for (const road of [0, 1]) { const p = [], quad = (a, b, c, d) => p.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (const d of c.d.decks.filter(d => (d.road || 0) === road)) {
+    if (d.a) { const v = []; for (let i = 0; i < d.a.length; i += 2) v.push(new T.Vector2(d.a[i], d.a[i + 1])); for (const t of T.ShapeUtils.triangulateShape(v, [])) for (const k of t) p.push(v[k].x, d.y, v[k].y); v.forEach((a, i) => { const b = v[(i + 1) % v.length]; quad([a.x, d.y, a.y], [b.x, d.y, b.y], [b.x, d.y - 1.2, b.y], [a.x, d.y - 1.2, a.y]); }); continue; }
+    const edge = d.p.map(([x, z], i) => { const a = d.p[Math.max(0, i - 1)], b = d.p[Math.min(d.p.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / L * d.w / 2, (b[0] - a[0]) / L * d.w / 2]; });
+    for (let i = 0; i + 1 < d.p.length; i++) { const [a, b, h] = d.p[i], [c, e, k] = d.p[i + 1], [nx, nz] = edge[i], [mx, mz] = edge[i + 1], A = [a + nx, h, b + nz], B = [c + mx, k, e + mz], C = [c - mx, k, e - mz], D = [a - nx, h, b - nz], dn = (q, v) => [q[0], q[1] + v, q[2]]; quad(A, B, C, D); quad(dn(A, -.35), dn(B, -.35), B, A); quad(dn(D, -.35), dn(C, -.35), C, D); if (d.r) for (const [u, v] of [[A, B], [D, C]]) { quad(dn(u, 1), dn(v, 1), dn(v, 1.08), dn(u, 1.08)); quad(dn(u, .5), dn(v, .5), dn(v, .54), dn(u, .54)); } }
+  }
+  if (!p.length) continue; const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); const m = new T.Mesh(g, deckM[road]); m.castShadow = m.receiveShadow = true; c.group.add(m);
+}
+  if (poles.length) { const o = new T.InstancedMesh(cube, plain, poles.length); poles.forEach(([x, y, z, a, b, e, r, k], i) => { o.setMatrixAt(i, m4.compose(v3.set(x, y, z), quat.setFromAxisAngle(up, r), s3.set(a, b, e))); o.setColorAt(i, tcol.set(k)); }); o.castShadow = o.receiveShadow = true; o.computeBoundingSphere(); c.group.add(o); }
+}
+const wetAt = (x, z) => { const c = at(x, z); if (!c) return false; for (const a of c.ponds) if (x >= a.b[0] && x <= a.b[2] && z >= a.b[1] && z <= a.b[3]) { let n = false; for (const r of a.p) if (inPoly(r, x, z)) n = !n; if (n && !c.d.roads.some(r => r.w > 1 && distTo(r.p, x, z) < r.w / 2 + .6)) return true; } return false; };
+const distTo = (p, x, z) => { let m = 1e9; for (let i = 0; i + 3 < p.length; i += 2) { const a = p[i], b = p[i + 1], c = p[i + 2], d = p[i + 3], L2 = (c - a) ** 2 + (d - b) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / L2)); m = Math.min(m, Math.hypot(x - a - (c - a) * t, z - b - (d - b) * t)); } return m; };
+const inPoly = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) c = !c; return c; };
+function surface(x, z, y) { // highest thing you can stand on that is not above your step
+  let g = ground(x, z); const see = h => { if (h > g && h <= y + .7) g = h; };
+  for (const d of decksNear(x, z)) {
+    if (d.a) { if (inPoly(d.a, x, z)) see(d.y); continue; }
+    for (let i = 0; i + 1 < d.p.length; i++) { const [a, b, s] = d.p[i], [c, e, k] = d.p[i + 1], L = Math.hypot(c - a, e - b) || 1, u = ((x - a) * (c - a) + (z - b) * (e - b)) / L, v = Math.abs((x - a) * (e - b) - (z - b) * (c - a)) / L; if (v <= d.w / 2 && u > -.7 && u < L + .7) see(s + (k - s) * Math.max(0, Math.min(1, u / L))); }
+  }
+  return g;
+}
+const decksNear = (x, z) => around(x, z).flatMap(c => c.d.decks);
+// ---------- collision ----------
+const CELL = 16, key = (i, j) => (i + 4096) * 8192 + j + 4096, cell = (x, z) => key(Math.floor(x / CELL), Math.floor(z / CELL));
+function solidify(c) { const hash = c.hash = new Map(), fh = c.fh = new Map(), put = (m, k, v) => { m.has(k) || m.set(k, []); m.get(k).push(v); };
+  c.d.foot.forEach((f, n) => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < f.length; i += 2) { const a = f[i], b = f[i + 1], e = f[(i + 2) % f.length], d = f[(i + 3) % f.length], s = [a, b, e, d]; x0 = Math.min(x0, a); x1 = Math.max(x1, a); z0 = Math.min(z0, b); z1 = Math.max(z1, b); for (let u = Math.floor((Math.min(a, e) - 1) / CELL); u <= (Math.max(a, e) + 1) / CELL; u++) for (let v = Math.floor((Math.min(b, d) - 1) / CELL); v <= (Math.max(b, d) + 1) / CELL; v++) put(hash, key(u, v), s); } for (let u = Math.floor(x0 / CELL); u <= x1 / CELL; u++) for (let v = Math.floor(z0 / CELL); v <= z1 / CELL; v++) put(fh, key(u, v), f); });
+  c.ponds = c.d.areas.filter(a => a.k === 'water' || a.k === 'pool').map(a => { const b = [1e9, 1e9, -1e9, -1e9], r = a.p[0]; for (let i = 0; i < r.length; i += 2) { b[0] = Math.min(b[0], r[i]); b[1] = Math.min(b[1], r[i + 1]); b[2] = Math.max(b[2], r[i]); b[3] = Math.max(b[3], r[i + 1]); } return { b, p: a.p }; }); c.solid = true; }
+const building = (x, z) => { const k = cell(x, z); for (const c of around(x, z)) for (const f of c.fh.get(k) || []) if (inPoly(f, x, z)) return f; };
+const R = .38, LIM = [W.x0 + 15, W.z0 + 15, W.x1 - 15, W.z1 - 15];
+function push(p) { const k = cell(p.x, p.z), near = around(p.x, p.z).map(c => c.hash.get(k)).filter(Boolean); for (let n = 0; n < 3; n++) for (const l of near) for (const [a, b, c, d] of l) { const L2 = (c - a) ** 2 + (d - b) ** 2; if (!L2) continue; const t = Math.max(0, Math.min(1, ((p.x - a) * (c - a) + (p.z - b) * (d - b)) / L2)), dx = p.x - a - (c - a) * t, dz = p.z - b - (d - b) * t, L = Math.hypot(dx, dz); if (L < R && L > 1e-6) { p.x += dx / L * (R - L); p.z += dz / L * (R - L); } } }
+const dry = (x, z, y) => { const s = surface(x, z, y); return s > W.lake - .45 && (s > ground(x, z) + .01 || !wetAt(x, z)); };
+const open = (u, v) => u > LIM[0] && v > LIM[1] && u < LIM[2] && v < LIM[3];
+function settle(x, z) { // nearest outdoor dry spot
+  for (let r = 0; r < 9000; r += 1 + r * .03) for (let a = 0; a < 6.28; a += r ? Math.max(.06, 1.5 / r) : 7) { const u = x + Math.cos(a) * r, v = z + Math.sin(a) * r; if (open(u, v) && building(u, v) === undefined && dry(u, v, 1e4)) return [u, v]; } return [x, z]; }
+// ---------- streaming ----------
+function* build(c) { // one chunk in small steps, so walking never stutters
+  const d = c.d, tiles = c.tiles; c.paint = groundPainter(d, c.x0, c.z0, C); yield;
+  for (let j = 0; j < NT; j++) for (let i = 0; i < NT; i++) {
+    const t = { c, i, j, x: c.x0 + (i + .5) * TILE, z: c.z0 + (j + .5) * TILE, px: 128, lod: 1, trees: [[], [], []], nTrees: 0, show: -1 }; tiles.push(t); let lo = 1e9, hi = -1e9; for (let b = 0; b <= 10; b++) for (let a = 0; a <= 10; a++) { const h = hN(c, i * 100 + a * 10, j * 100 + b * 10); lo = Math.min(lo, h); hi = Math.max(hi, h); } t.ball = new T.Sphere(new T.Vector3(t.x, (lo + hi) / 2 + 12, t.z), 165 + (hi - lo) / 2);
+    t.wet = true; for (let b = 0; b <= 25 && t.wet; b++) for (let a = 0; a <= 25; a++) if (hN(c, i * 100 + a * 4, j * 100 + b * 4) > W.lake) { t.wet = false; break; }
+    if (!t.wet) { t.geo = [null, tileGeo(c, i, j, 1)]; t.mesh = new T.Mesh(t.geo[1], groundMaterial(tex(t, 128))); t.mesh.receiveShadow = true; c.group.add(t.mesh); } yield;
+  }
+  if (d.wet) { const m = new T.Mesh(sea, water); m.position.set(c.x0 + C / 2, W.lake, c.z0 + C / 2); c.group.add(m); }
+  const tileOf = (x, z) => Math.max(0, Math.min(NT - 1, Math.floor((z - c.z0) / TILE))) * NT + Math.max(0, Math.min(NT - 1, Math.floor((x - c.x0) / TILE))), bt = d.foot.map(f => tileOf(f[0], f[1])), wb = tiles.map(() => []), rb = tiles.map(() => []), tb = tiles.map(() => [[], []]);
+  const mine = (id, k, i) => c.skip.has(id) && c.edits.forEach(e => { if (e.ids?.includes(id)) (e[k] ||= []).push(i); }); for (const e of c.edits) { e.walls = []; e.roofs = []; }
+  for (let i = 0; i < c.walls.length; i += 10) { const id = c.walls[i + 9] >> 5; if (c.skip.has(id)) mine(id, 'walls', i); else wb[bt[id]].push(i); } for (let i = 0; i < c.roofs.length; i += 10) { const id = c.roofs[i + 9] >> 3; if (c.skip.has(id)) mine(id, 'roofs', i); else rb[bt[id]].push(i); } for (let i = 0; i < c.trees.length; i += 6) if (c.trees[i + 3]) tb[c.trees[i]][c.trees[i + 5]].push(i);
+  const put = (g, m) => { const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; c.group.add(o); }; yield;
+  for (let k = 0; k < tiles.length; k++) { if (wb[k].length) { put(wallGeo(c.walls, wb[k]), MAT.wall); yield; } if (rb[k].length) { put(roofGeo(c.roofs, rb[k]), MAT.roof); yield; } for (const v of [0, 1, 2]) { const l = v === 2 ? tb[k][1] : tb[k][0].filter(i => (i / 6 * 7 >> 1) % 2 === v); if (l.length) { plant(tiles[k], l, v === 2, v); yield; } } tiles[k].ew = eaveWalls(c.walls, wb[k]); }
+  if (c.edits.length) { try { draw(c, (x, z) => gC(c, x, z), o => { o.castShadow = o.receiveShadow = true; c.group.add(o); }); } catch (e) { console.error('edit', e); } yield; }
+  drawLandmarks(c, o => c.group.add(o)); yield;
+  drawCivic(c, (x, z) => gS(c, x, z), (o, s) => { o.castShadow = s; o.receiveShadow = true; c.group.add(o); }); yield;
+  furniture(c); c.all = [c.walls, c.roofs]; c.walls = c.roofs = null; yield;
+  for (const t of tiles) detail(t); near.add(c.group); c.ready = true; maskD[c.j * W.nx + c.i] = 255; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = false;
+}
+const EDITS = await fetch('buildings.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : []).catch(e => (console.warn('buildings.json', e.message), [])); // buildings modelled from photos
+async function fetchChunk(k, i, j) {
+  const c = { k, i, j, x0: W.x0 + i * C, z0: W.z0 + j * C, tiles: [], group: new T.Group() }; chunks.set(k, c); pending++;
+  try { const [b, o] = await Promise.all([fetchPiece(i, j), get(`city/${i}_${j}.json`).then(r => r.json()).catch(e => (console.warn('city data', e.message), null))]), { d, ...rest } = b; Object.assign(c, rest); if (c.gone) return; c.d = d; if (o) addCivic(c, { ...o, shops: LOCAL.shops?.[i + '_' + j] }); claim(c, C); plots(c, EDITS); plan(c); prepare(c, EDITS, C); solidify(c); c.job = build(c); c.fails = 0; }
+  catch (e) { chunks.delete(k); retry.set(k, performance.now() + 4000); console.warn('chunk', i, j, e.message); } finally { pending--; }
+}
+function drop(c) { c.gone = true; chunks.delete(c.k); near.remove(c.group); maskD[c.j * W.nx + c.i] = 0; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = true; const shared = new Set([...civicShapes, ...SHAPES.flat(), blob, spruce, low, lowC, cube, sea]); c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); const m = o.material; if (m && m.map && m !== leafM && m !== heroM && !m.userData.keep) { m.map.dispose(); m.dispose(); } }); for (const t of c.tiles) if (t.geo) t.geo.forEach(g => g && g.dispose()); }
+let pending = 0; const retry = new Map(), rectD = (c, x, z) => Math.max(0, Math.abs(x - c.x0 - C / 2) - C / 2, Math.abs(z - c.z0 - C / 2) - C / 2), NEAR = 1500, FAR = 2000;
+function stream(x, z) {
+  const ci = Math.floor((x - W.x0) / C), cj = Math.floor((z - W.z0) / C), want = [];
+  for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) { const k = i * 100 + j; if (i < 0 || j < 0 || !have.has(k) || chunks.has(k) || (retry.get(k) || 0) > performance.now()) continue; const d = rectD({ x0: W.x0 + i * C, z0: W.z0 + j * C }, x, z); if (d < NEAR) want.push([d, k, i, j]); }
+  want.sort((a, b) => a[0] - b[0]); for (const [, k, i, j] of want) { if (pending >= 4) break; fetchChunk(k, i, j); }
+  for (const c of [...chunks.values()]) if (c.solid && rectD(c, x, z) > FAR) drop(c);
+  return want.length;
+}
+function work(ms, x, z) { const end = performance.now() + ms; while (performance.now() < end) { let b = null, bd = 1e9; for (const c of chunks.values()) if (c.job) { const d = rectD(c, x, z); if (d < bd) { bd = d; b = c; } } if (!b) return false; while (performance.now() < end) if (b.job.next().done) { b.job = null; break; } } return true; }
+const idle = () => !pending && ![...chunks.values()].some(c => c.job);
+// ---------- player ----------
+const P = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, fly: false, air: false, busy: false }, EYE = 1.68, keys = new Set(), stick = { x: 0, y: 0 };
+const near2 = (x, z, r) => { const l = []; for (let i = Math.floor((x - r - W.x0) / C); i <= (x + r - W.x0) / C; i++) for (let j = Math.floor((z - r - W.z0) / C); j <= (z + r - W.z0) / C; j++) if (have.has(i * 100 + j) && i >= 0 && j >= 0) l.push(i * 100 + j); return l; };
+let trip = 0;
+async function teleport(x, z, tx, tz) {
+  if (room) outside();
+  const me = ++trip, was = P.fly; x = Math.max(LIM[0], Math.min(LIM[2], x)); z = Math.max(LIM[1], Math.min(LIM[3], z)); P.busy = true; P.fly = false; const slow = setTimeout(() => { $('#wait').style.display = 'block'; }, 250);
+  const need = async (x, z, what) => { const t = performance.now(); P.x = x; P.z = z; P.y = ground(x, z); for (;;) { stream(x, z); const l = near2(x, z, 180); if (l.every(k => chunks.get(k)?.[what])) return; if (me !== trip || performance.now() - t > 30000) return; work(30, x, z); await new Promise(r => setTimeout(r)); } };
+  await need(x, z, 'solid'); for (let n = 0; n < 4 && me === trip; n++) { const [a, b] = settle(x, z), known = at(a, b); x = a; z = b; await need(x, z, known ? 'ready' : 'solid'); if (known) break; }
+  clearTimeout(slow); if (me !== trip) return; $('#wait').style.display = 'none'; P.x = x; P.z = z; P.y = surface(x, z, 1e4); P.vy = 0; P.air = false; P.pitch = 0; P.busy = false; if (tx !== undefined && Math.hypot(tx - x, tz - z) > 1) P.yaw = Math.atan2(-(tx - x), -(tz - z)); if (was) label(); tick(3);
+}
+function toggleFly() { if (P.busy || room) return; P.fly = !P.fly; P.vy = 0; if (P.fly) P.y += 12; else if (!at(P.x, P.z) || building(P.x, P.z) !== undefined || !dry(P.x, P.z, P.y)) teleport(P.x, P.z); label(); }
+const label = () => $('#fly').textContent = P.fly ? 'Land' : 'Fly';
+function move(dt) {
+  let f = (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown')) - stick.y, s = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x; const L = Math.hypot(f, s); if (L > 1) { f /= L; s /= L; }
+  if (room) { if (!busy) roomMove(dt, f, s); return; }
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = P.fly ? (run ? 110 : 32) : run ? 7 : 2.4, sn = Math.sin(P.yaw), cs = Math.cos(P.yaw), dx = (-sn * f + cs * s) * v * dt, dz = (-cs * f - sn * s) * v * dt;
+  if (P.fly) { P.x += dx; P.z += dz; P.y += ((keys.has('Space') ? 1 : 0) - (keys.has('KeyC') || keys.has('ControlLeft') ? 1 : 0) + f * Math.sin(P.pitch)) * v * dt; P.y = Math.max(surface(P.x, P.z, P.y) + .5, Math.min(P.y, 1500)); }
+  else {
+    const n = Math.ceil(Math.hypot(dx, dz) / .2) || 1; for (let i = 0; i < n; i++) { const q = { x: P.x + dx / n, z: P.z + dz / n }; push(q); if (!at(q.x, q.z) || building(q.x, q.z) !== undefined) continue; if (dry(q.x, q.z, P.y)) { P.x = q.x; P.z = q.z; } else if (dry(q.x, P.z, P.y) && building(q.x, P.z) === undefined) P.x = q.x; else if (dry(P.x, q.z, P.y) && building(P.x, q.z) === undefined) P.z = q.z; }
+    const g = surface(P.x, P.z, P.y); if (!P.air && keys.has('Space')) { P.vy = 4.6; P.air = true; } P.vy -= 12 * dt; P.y += P.vy * dt; if (P.y <= g || (!P.air && P.y - g < .6)) { P.y = P.y < g - .02 && !P.air ? P.y + (g - P.y) * Math.min(1, dt * 14) : g; P.vy = 0; P.air = false; } else P.air = true;
+  }
+  P.x = Math.max(LIM[0], Math.min(LIM[2], P.x)); P.z = Math.max(LIM[1], Math.min(LIM[3], P.z));
+}
+// ---------- detail follows you ----------
+const heroes = SHAPES.map(s => { const o = new T.InstancedMesh(s[0], heroM, 90); o.instanceColor = new T.InstancedBufferAttribute(new Float32Array(270), 3); o.count = 0; o.receiveShadow = true; o.frustumCulled = false; near.add(o); return o; }), lawn = new Map(); let heroAt = [1e9, 0, 0];
+function closeUp() { // fully modelled trees and grass blades right around the walker
+  if (fr % 90 === 0 || Math.hypot(P.x - heroAt[0], P.z - heroAt[1]) > 3) { heroAt = [P.x, P.z]; const l = []; for (const c of chunks.values()) if (c.ready) for (const t of c.tiles) if (t.inst && dist(t) < TILE / 2 + 48) for (const q of t.inst) for (let k = 0; k < q.n; k++) { const d = Math.hypot(q.M[k * 16 + 12] - P.x, q.M[k * 16 + 14] - P.z); if (d < 48) l.push([d, q, k]); } l.sort((a, b) => a[0] - b[0]); const rad = l.length > 90 ? l[90][0] : 48; for (const o of heroes) o.count = 0;
+    for (const [d, q, k] of l) { if (d >= rad) break; const o = heroes[q.v]; o.instanceMatrix.array.set(q.M.subarray(k * 16, k * 16 + 16), o.count * 16); o.instanceColor.array.set(q.K.subarray(k * 3, k * 3 + 3), o.count++ * 3); } for (const o of heroes) { o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true; } PLAYER.value.set(P.x, P.z, rad); }
+  const up = P.y - ground(P.x, P.z) > 25, i0 = Math.floor(P.x / GCELL), j0 = Math.floor(P.z / GCELL), n = Math.ceil(LAWN / GCELL), gone = (k, o) => { near.remove(o); o.dispose(); lawn.delete(k); }; for (const [k, o] of lawn) if (up || Math.abs(o.i - i0) > n + 1 || Math.abs(o.j - j0) > n + 1 || o.c.gone) gone(k, o); if (up) return;
+  let b = null, bd = 1e9; for (let i = i0 - n; i <= i0 + n; i++) for (let j = j0 - n; j <= j0 + n; j++) { if (lawn.has(i + ',' + j)) continue; const d = Math.hypot((i + .5) * GCELL - P.x, (j + .5) * GCELL - P.z); if (d < bd && d < LAWN + 6) { bd = d; b = [i, j]; } } if (!b) return; const [i, j] = b, x = i * GCELL, z = j * GCELL, c = at(x + 1, z + 1); if (!c || !c.ready) return; const t = c.tiles[Math.floor((z + 1 - c.z0) / TILE) * NT + Math.floor((x + 1 - c.x0) / TILE)]; if (!t || t.wet || !t.mesh) return;
+  const o = grassCell(x, z, (u, v) => gS(c, u, v), t.grass ||= grassMaterial(t, t.x - TILE / 2, t.z - TILE / 2, TILE)); Object.assign(o, { i, j, c }); near.add(o); lawn.set(i + ',' + j, o); }
+// roof overhangs with fascia and soffit on houses close by
+function eaveWalls(a, l) { const o = []; for (const i of l) { const st = a[i + 9] >> 1 & 15, L = Math.hypot(a[i + 2] - a[i], a[i + 3] - a[i + 1]); if (st <= 1 && L > 1.6 && Math.min(a[i + 5], a[i + 6]) - a[i + 4] > 2) o.push(...a.subarray(i, i + 10)); } return o.length ? o : null; }
+const trimM = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); trimM.userData.keep = true;
+function eaves(a) { const P = [[], []], C = [[], []], N = [[], []], q = (k, l, n, c) => { for (const i of [0, 1, 2, 0, 2, 3]) { P[k].push(...l[i]); N[k].push(...n); C[k].push(c.r, c.g, c.b); } }, white = new T.Color('#dedcd4'), under = new T.Color('#b9b6ac');
+  for (let i = 0; i < a.length; i += 10) { const [x1, z1, x2, z2, , h1, h2] = a.slice(i, i + 7), L = Math.hypot(x2 - x1, z2 - z1), dx = (x2 - x1) / L, dz = (z2 - z1) / L, nx = -dz, nz = dx, s = (h2 - h1) / L, flat = Math.abs(s) < .03, w = flat ? .5 : .32, e = flat ? w : .02, d = flat ? .2 : 0, col = roofCol[Math.floor(rnd(a[i + 9] >> 5) * roofCol.length)], p = (t, o, y) => [x1 + dx * t + nx * o, h1 + s * t + y, z1 + dz * t + nz * o], k = Math.hypot(1, s);
+    const nl = flat ? .37 : 0, nn = Math.hypot(1, nl, s), up = [(nx * nl - dx * s) / nn, 1 / nn, (nz * nl - dz * s) / nn]; q(0, [p(-e, -.12, .09), p(L + e, -.12, .09), p(L + e, w, .06 - d), p(-e, w, .06 - d)], up, col); q(1, [p(-e, w, .06 - d), p(L + e, w, .06 - d), p(L + e, w, -.13 - d), p(-e, w, -.13 - d)], [nx, 0, nz], white); q(1, [p(-e, w, -.13 - d), p(L + e, w, -.13 - d), p(L + e, 0, -.13 - d), p(-e, 0, -.13 - d)], [0, -1, 0], under); if (flat) for (const t of [-e, L + e]) q(1, [p(t, 0, .06), p(t, w, .06 - d), p(t, w, -.13 - d), p(t, 0, -.13 - d)], [dx * Math.sign(t), 0, dz * Math.sign(t)], white); }
+  return [MAT.roof, trimM].map((m, k) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P[k], 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N[k], 3)); g.setAttribute('color', new T.Float32BufferAttribute(C[k], 3)); const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; }); }
+const dist = t => Math.max(Math.abs(P.x - t.x), Math.abs(P.z - t.z)), wantPx = t => { const d = Math.max(0, dist(t) - TILE / 2), up = P.y - ground(P.x, P.z); return d < 35 && up < 60 ? 2048 : d < 270 ? 1024 : d < 750 ? 256 : 128; };
+let streetsLeft = 0;
+function detail(t) { const d = dist(t), s = d < (t.nTrees > 330 ? 210 : 290) ? 0 : d < 800 ? 1 : 2; if (s !== t.show) { t.show = s; t.trees.forEach((l, q) => l.forEach(m => m.visible = q === s)); } if (t.wet) return; let l = d < 230 ? 2 : d < 420 ? 0 : 1; if (l === 2 && t.lod !== 2 && streetsLeft-- <= 0) l = 0; if (l === t.lod || l === 0 && t.lod === 2 && d < 260) return;
+  if (l !== 1 && !t.geo[l]) t.geo[l] = tileGeo(t.c, t.i, t.j, 0, l === 2); t.mesh.geometry = t.geo[l]; if (l === 2) { const g = streetGeo(t.c, t.i, t.j, (x, z) => gC(t.c, x, z)); if (g) { t.street = new T.Mesh(g, t.mesh.material); t.street.receiveShadow = true; t.c.group.add(t.street); } } else if (t.street) { t.c.group.remove(t.street); t.street.geometry.dispose(); t.street = null; }
+  if (l === 2 && !t.eaves && t.ew) { t.eaves = eaves(t.ew); for (const o of t.eaves) t.c.group.add(o); } else if (l !== 2 && t.eaves) { for (const o of t.eaves) { t.c.group.remove(o); o.geometry.dispose(); } t.eaves = null; }
+  for (const k of [0, 2]) if (k !== l && t.geo[k]) { t.geo[k].dispose(); t.geo[k] = null; } t.lod = l; }
+function tick(n) {
+  streetsLeft = n;
+  const todo = []; for (const c of chunks.values()) if (c.ready) for (const t of c.tiles) { detail(t); if (t.wet) continue; const p = wantPx(t); if (p === t.px) continue; if (p < t.px && dist(t) < { 2048: 200, 1024: 480, 256: 980 }[t.px]) continue; todo.push([dist(t), t, p]); }
+  todo.sort((a, b) => a[0] - b[0]); for (const [, t, p] of todo.slice(0, n)) { const o = t.mesh.material.map; t.px = p; t.mesh.material.map = tex(t, p); o.dispose(); }
+}
+// ---------- maps and street name ----------
+const mini = $('#mini canvas').getContext('2d'), bigC = $('#big canvas'), big = bigC.getContext('2d'), view = { x: 0, z: 0, s: .05 }; let bigOn = false, bigDirty = false;
+const arrow = (g, x, y, s) => { g.save(); g.translate(x, y); g.rotate(-P.yaw); g.beginPath(); g.moveTo(0, -s); g.lineTo(s * .7, s * .8); g.lineTo(0, s * .4); g.lineTo(-s * .7, s * .8); g.closePath(); g.fillStyle = '#d23c1e'; g.strokeStyle = '#fff'; g.lineWidth = s * .2; g.stroke(); g.fill(); g.restore(); };
+const ppm = mapI.width / (W.x1 - W.x0), close = new Map(), blit = (g, x, z, s, w, h) => { const a = x - w / 2 / s, b = z - h / 2 / s; g.drawImage(mapI, (a - W.x0) * ppm, (b - W.z0) * ppm, w / s * ppm, h / s * ppm, 0, 0, w, h); };
+function drawMini() {
+  const r = P.fly ? 450 : 170, s = 200 / r; mini.fillStyle = '#3f687e'; mini.fillRect(0, 0, 400, 400); blit(mini, P.x, P.z, s, 400, 400); let made = 0;
+  for (const k of near2(P.x, P.z, r)) { const c = chunks.get(k); if (!c || !c.solid) continue; if (!close.has(k)) { if (made++) continue; close.set(k, paintMap(c.d, c.ter, TN, c.x0, c.z0, C, W.lake, 1000)); } mini.drawImage(close.get(k), 200 + (c.x0 - P.x) * s, 200 + (c.z0 - P.z) * s, C * s, C * s); }
+  for (const k of close.keys()) if (!chunks.has(k) || close.size > 9 && rectD(chunks.get(k), P.x, P.z) > 600) close.delete(k); arrow(mini, 200, 200, 15);
+}
+function drawBig() {
+  const w = bigC.width, h = bigC.height, s = view.s, X = x => (x - view.x) * s + w / 2, Z = z => (z - view.z) * s + h / 2, q = devicePixelRatio > 1 ? 1.6 : 1; big.fillStyle = '#3f687e'; big.fillRect(0, 0, w, h); big.imageSmoothingQuality = 'high'; blit(big, view.x, view.z, s, w, h);
+  big.textAlign = 'center'; big.textBaseline = 'middle'; big.lineJoin = 'round'; big.strokeStyle = '#fffd'; big.fillStyle = '#16242b'; const used = []; let n = 0;
+  const label = (t, x, z, a, px, wt) => { if (x < 0 || z < 0 || x > w || z > h) return; big.font = `${wt} ${px * q}px system-ui`; const m = big.measureText(t).width / 2 + 4, e = Math.abs(Math.cos(a)) * m + 8, f = Math.abs(Math.sin(a)) * m + 8 * q; if (used.some(u => Math.abs(u[0] - x) < u[2] + e && Math.abs(u[1] - z) < u[3] + f)) return; used.push([x, z, e, f]); n++; big.save(); big.translate(x, z); big.rotate(a); big.lineWidth = 4 * q; big.strokeText(t, 0, 0); big.fillText(t, 0, 0); big.restore(); };
+  for (const [t, x, z] of W.labels) label(t, X(x), Z(z), 0, 16, 700);
+  for (const [t, x, z, a, m] of W.streets) { if (n > 160) break; if (!m && s < .22 || s < .05) continue; let r = a; if (Math.abs(r) > Math.PI / 2) r += Math.PI; label(t, X(x), Z(z), r, 12, 500); }
+  arrow(big, X(P.x), Z(P.z), 13 * q); bigDirty = false;
+}
+const drawMaps = () => { if (bigOn) { if (bigDirty) drawBig(); } else drawMini(); };
+const nearest = () => { let b = 'Thunder Bay', d = 1800; for (const [n, x, z, k] of W.labels) { const e = Math.hypot(P.x - x, P.z - z); if (k !== 'city' && e < d) { d = e; b = n; } } return b; };
+function street() { let a = [1e9], b = [1e9]; for (const c of around(P.x, P.z)) for (const r of c.d.roads) { if (!r.m || !r.n) continue; const D = distTo(r.p, P.x, P.z); if (D < a[0]) { if (a[1] !== r.n) b = a; a = [D, r.n]; } else if (r.n !== a[1] && D < b[0]) b = [D, r.n]; }
+  const el = $('#street'), dir = ['North', 'Northwest', 'West', 'Southwest', 'South', 'Southeast', 'East', 'Northeast'][Math.round(((P.yaw % 6.2832 + 6.2832) % 6.2832) / .7854) % 8]; el.textContent = a[0] < 60 ? a[1] : nearest(); const s = document.createElement('small'); s.textContent = (a[0] < 60 && b[0] < 110 ? 'near ' + b[1] + ', ' : '') + 'facing ' + dir.toLowerCase(); el.append(s); }
+function showBig(v) { bigOn = v; $('#big').style.display = v ? 'block' : 'none'; if (!v) return; document.exitPointerLock?.(); const r = bigC.getBoundingClientRect(), q = Math.min(2, devicePixelRatio); bigC.width = r.width * q; bigC.height = r.height * q; view.x = P.x; view.z = P.z; view.s = .16 * q; clampView(); bigDirty = true; drawMaps(); }
+function clampView() { const m = Math.min(bigC.width / (W.x1 - W.x0), bigC.height / (W.z1 - W.z0)); view.s = Math.max(m * .95, Math.min(1.5, view.s)); const a = bigC.width / 2 / view.s, b = bigC.height / 2 / view.s, f = (v, lo, hi, e) => hi - lo < 2 * e ? (lo + hi) / 2 : Math.max(lo + e, Math.min(hi - e, v)); view.x = f(view.x, W.x0, W.x1, a); view.z = f(view.z, W.z0, W.z1, b); }
+function zoom(f, px, pz) { const a = (px - bigC.width / 2), b = (pz - bigC.height / 2), x = view.x + a / view.s, z = view.z + b / view.s; view.s *= f; clampView(); view.x = x - a / view.s; view.z = z - b / view.s; clampView(); bigDirty = true; }
+const onMap = e => { const r = bigC.getBoundingClientRect(), q = bigC.width / r.width; return [(e.clientX - r.left) * q, (e.clientY - r.top) * q]; }; let pan = null;
+bigC.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), ...onMap(e)); }; bigC.onpointerdown = e => { const [x, z] = onMap(e); pan = { x, z, vx: view.x, vz: view.z, moved: false }; bigC.setPointerCapture(e.pointerId); };
+bigC.onpointermove = e => { if (!pan) return; const [x, z] = onMap(e); if (Math.hypot(x - pan.x, z - pan.z) > 6) pan.moved = true; if (pan.moved) { view.x = pan.vx - (x - pan.x) / view.s; view.z = pan.vz - (z - pan.z) / view.s; clampView(); bigDirty = true; } };
+bigC.onpointerup = e => { const p = pan; pan = null; if (p && !p.moved) { const [x, z] = onMap(e); showBig(false); teleport(view.x + (x - bigC.width / 2) / view.s, view.z + (z - bigC.height / 2) / view.s); } };
+$('#zin').onclick = () => zoom(1.6, bigC.width / 2, bigC.height / 2); $('#zout').onclick = () => zoom(1 / 1.6, bigC.width / 2, bigC.height / 2); $('#shut').onclick = () => showBig(false); $('#mini').onclick = () => showBig(!bigOn);
+// ---------- search ----------
+const LOCAL = await fetch('local/shops.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({})); W.places.push(...LOCAL.places || []); $('#menu').hidden = !LOCAL.shops; // names this copy may show but the project may not publish
+try { W.places.push(...await get('city/places.json').then(r => r.json())); } catch (e) { console.warn('city places', e.message); }
+W.places.push(...landmarkPlaces());
+get('city/addresses.json').then(r => r.json()).then(o => { for (const p of unpack(o)) W.places.push(p); if (q.value) find(); }).catch(e => console.warn('addresses', e.message)); // arrives while you walk
+const q = $('#q'), res = $('#res'), lookup = search(W.places); let hits = [], sel = 0;
+const find = () => { hits = lookup(q.value, 9).hits; sel = 0; show(q.value.trim()); };
+const show = typed => { res.replaceChildren(...hits.map((h, i) => { const b = document.createElement('button'); b.textContent = h[0]; b.className = i === sel ? 'on' : ''; b.onclick = () => pick(h); return b; })); if (typed && !hits.length) res.textContent = 'No match in Thunder Bay'; };
+const pick = h => { teleport(h[2], h[3], h[4], h[5]); q.value = ''; hits = []; show(); q.blur(); begin(); };
+q.oninput = find; q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && hits[sel]) pick(hits[sel]); else if (e.key === 'Escape') { q.value = ''; find(); q.blur(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(1); } };
+// ---------- input ----------
+const cv = $('#c'), touch = matchMedia('(pointer:coarse)').matches; if (touch) document.body.classList.add('touch');
+const edit = editMode({ cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
+const lock = () => { if (!touch && !edit.on) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } }, begin = () => { $('#start').style.display = 'none'; lock(); };
+const look = (dx, dy, k) => { P.yaw -= dx * k; P.pitch = Math.max(-1.5, Math.min(1.5, P.pitch - dy * k)); };
+go.onclick = begin; let drag = null, down = null;
+cv.onpointerdown = e => { q.blur(); if (edit.on) { drag = e; down = [e.clientX, e.clientY]; edit.aim(e); return; } if (touch) { drag = e; return; } document.pointerLockElement ? use() : (drag = e, lock()); };
+addEventListener('pointermove', e => { if (edit.on && e.target === cv) edit.aim(e); if (document.pointerLockElement === cv) look(e.movementX, e.movementY, .0022 * cam.fov / 68); else if (drag && e.pointerId === drag.pointerId) { look(e.clientX - drag.clientX, e.clientY - drag.clientY, .005); drag = e; } });
+addEventListener('pointerup', e => { if (drag?.pointerId !== e.pointerId) return; drag = null; if (edit.on && e.target === cv && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) { edit.aim(e); keys.clear(); edit.open(); } });
+addEventListener('keydown', e => { if (edit.studio) { if (e.code === 'Escape') { e.stopImmediatePropagation(); edit.leave(); } return; } if (e.ctrlKey && e.code !== 'ControlLeft' || e.metaKey) return; if (e.code === 'Slash') { e.preventDefault(); keys.clear(); document.exitPointerLock?.(); q.focus(); return; } if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyE' && !bigOn && use()) return; if (e.code === 'KeyM') showBig(!bigOn); if (e.code === 'Escape' && bigOn) showBig(false); keys.add(e.code); });
+addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
+{ const s = $('#stick'), k = s.firstElementChild; let id = null; const mv = e => { const r = s.getBoundingClientRect(); let x = (e.clientX - r.left - 60) / 45, y = (e.clientY - r.top - 60) / 45; const L = Math.max(1, Math.hypot(x, y)); stick.x = x / L; stick.y = y / L; k.style.transform = `translate(${stick.x * 40}px,${stick.y * 40}px)`; }; s.onpointerdown = e => { id = e.pointerId; s.setPointerCapture(id); mv(e); }; s.onpointermove = e => { if (e.pointerId === id) mv(e); }; s.onpointerup = s.onpointercancel = () => { id = null; stick.x = stick.y = 0; k.style.transform = ''; }; $('#fly').onclick = toggleFly; }
+const size = () => { gl.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', () => { size(); if (bigOn) showBig(true); }); size();
+// ---------- doors and rooms ----------
+let room = null, door = null, busy = false; const useB = $('#use'), fade = $('#fade'), wait = ms => new Promise(r => setTimeout(r, ms)), REACH = 2.4;
+function findDoor() { // the enterable door you stand at and look towards
+  if (room) { const [x, z] = room.exit, d = Math.hypot(room.x - x, room.z - z); return d < REACH && -Math.cos(P.yaw) * (z - room.z) - Math.sin(P.yaw) * (x - room.x) > .3 * d ? { label: 'Go outside' } : null; }
+  if (P.fly || P.busy) return null; let b = null, bd = REACH; for (const c of around(P.x, P.z)) for (const q of c.doors || []) { const dx = q.x - P.x, dz = q.z - P.z, d = Math.hypot(dx, dz); if (d < bd && Math.abs(P.y - q.y) < 1.5 && -Math.sin(P.yaw) * dx - Math.cos(P.yaw) * dz > .4 * d) { b = q; bd = d; } } return b; }
+function prompt() { const d = busy || bigOn ? null : findDoor(); if (d === door) return; if (!d || !door || d.label !== door.label) { useB.style.display = d ? 'block' : 'none'; if (d) { const b = document.createElement('b'); b.textContent = touch ? '' : 'E '; useB.replaceChildren(b, d.label); } } door = d; }
+function street2(q) { // what you would see looking out of the door
+  const t = new T.WebGLRenderTarget(1400, 600, { type: T.HalfFloatType }), v = new T.PerspectiveCamera(56, 1400 / 600, 20, 130000); v.rotation.order = 'YXZ'; v.position.set(q.x + q.nx * .8, q.y + EYE, q.z + q.nz * .8); v.rotation.y = Math.atan2(-q.nx, -q.nz); sky.position.copy(v.position); gl.setRenderTarget(t); gl.clear(); gl.render(back, v); gl.clearDepth(); v.near = .12; v.far = 5200; v.updateProjectionMatrix(); gl.render(near, v); gl.setRenderTarget(null); return t; }
+async function enter(q) {
+  if (busy || room) return; busy = true; keys.clear(); fade.style.opacity = 1;
+  try { const [{ makeRoom }] = await Promise.all([import('./rooms.js'), wait(260)]), view = street2(q), r = makeRoom(q.room, near.environment, view.texture); r.view2 = view; r.door = q; [r.x, r.z] = r.spawn; room = r; P.yaw = r.spawn[2]; P.pitch = 0; P.vy = 0; $('#street').textContent = q.name; $('#mini').style.display = 'none'; }
+  catch (e) { console.error('room', e); } finally { fade.style.opacity = 0; busy = false; } }
+function outside() { const r = room, q = r.door; room = null; P.x = q.x + q.nx * 1.1; P.z = q.z + q.nz * 1.1; P.y = surface(P.x, P.z, q.y + 1); P.yaw = Math.atan2(-q.nx, -q.nz); P.pitch = 0; P.air = false; P.vy = 0; $('#mini').style.display = ''; r.dispose(); r.view2.dispose(); street(); }
+async function leave() { if (busy || !room) return; busy = true; keys.clear(); fade.style.opacity = 1; await wait(260); if (room) outside(); fade.style.opacity = 0; busy = false; }
+const use = () => { if (!door) return false; room ? leave() : enter(door); return true; }; useB.onclick = use;
+function roomMove(dt, f, s) { const v = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4 : 2) * dt, sn = Math.sin(P.yaw), cs = Math.cos(P.yaw), dx = (-sn * f + cs * s) * v, dz = (-cs * f - sn * s) * v, r = .28, hit = (x, z) => x < r || z < r || x > room.w - r || z > room.d - r || room.solids.some(b => x > b[0] - r && x < b[2] + r && z > b[1] - r && z < b[3] + r); if (!hit(room.x + dx, room.z)) room.x += dx; if (!hit(room.x, room.z + dz)) room.z += dz; }
+// ---------- loop ----------
+let last = performance.now(), fr = 0, slow = 0;
+function frame(now) {
+  if (edit.studio) { last = now; requestAnimationFrame(frame); return; } // the studio covers the city
+  const ms = now - last, dt = Math.min(.05, ms / 1000); last = now; if (!bigOn && !P.busy) move(dt); fr++;
+  const calm = idle(); if (!document.hidden && !window.__noAdapt && calm) { slow = ms > 30 && ms < 500 ? slow + 1 : Math.max(0, slow - .5); if (slow > 90) { slow = 0; if (ratio > .75) gl.setPixelRatio(ratio = Math.max(.75, ratio - .25)); else gl.shadowMap.enabled = false; } }
+  if (fr % 5 === 0) prompt();
+  if (room) { cam.position.set(room.x, 1.65, room.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); cam.near = .05; cam.far = 60; cam.updateProjectionMatrix(); gl.info.reset(); gl.clear(); gl.render(room.scene, cam); if (bigOn && fr % 3 === 0) drawMaps(); requestAnimationFrame(frame); return; }
+  if (fr % 10 === 0 && !P.busy) stream(P.x, P.z); if (!P.busy) work(5, P.x, P.z);
+  cam.position.set(P.x, P.y + EYE, P.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); CLOCK.value = now / 1000 % 3600;
+  const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4, sy = ground(sx, sz); sun.target.position.set(sx, sy, sz); sun.position.copy(SUN).multiplyScalar(350).add(sun.target.position);
+  if (!P.busy) closeUp(); if (fr % 4 === 0) tick(1); if (fr % 3 === 0) drawMaps(); if (fr % 15 === 0 && !P.busy) { street(); history.replaceState(null, '', `#${P.x.toFixed(1)},${P.z.toFixed(1)},${P.yaw.toFixed(2)}`); }
+  if (fr % 4 === 0) { cam.updateMatrixWorld(); edit.tick(); }
+  sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); gl.render(near, cam);
+  requestAnimationFrame(frame);
+}
+window.walk = { edit, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
+const toggleEdit = () => { if (room || busy || edit.studio) return; const v = !edit.on; if (v) { begin(); document.exitPointerLock?.(); } drag = null; edit.set(v); if (!v) lock(); }; $('#add').onclick = toggleEdit;
+addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && (e.code === 'KeyP' || e.code === 'Escape' && edit.on)) toggleEdit(); });
+const spot = location.hash.slice(1).split(',').map(Number), pagoda = W.places.find(p => /pagoda/i.test(p[0]));
+if (spot.length === 3 && spot.every(Number.isFinite)) { await teleport(spot[0], spot[1]); P.yaw = spot[2]; } else if (pagoda) await teleport(pagoda[2], pagoda[3], pagoda[4], pagoda[5]); else await teleport(0, 0);
+tick(8); requestAnimationFrame(t => { last = t; frame(t); go.disabled = false; go.textContent = 'Start walking'; go.focus(); });
