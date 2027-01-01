@@ -1,4 +1,4 @@
-// One house as the viewer and the city's edit mode see it: both halves of a semi-detached, its address, and the JSON it starts from.
+// One house as the viewer and the city (while flying) see it: both halves of a semi-detached, its address, and the JSON it starts from.
 import { describe, twin, toLine } from './chunk.js';
 import { title, front } from './prompt.js';
 import { guess, yard } from './plot.js';

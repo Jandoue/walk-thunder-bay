@@ -15,7 +15,9 @@ Further out you see `mid.bin` (40 m terrain) coloured by `air.jpg` (5 m picture)
 `far.bin` for the hills, the Sleeping Giant and Pie Island. `world.json` holds the search list and map labels, `map.png` the M map.
 
 ## Add a building
-Open `studio.html`, or press P in the city for edit mode: point at a house to see its JSON, click it to open it in the studio.
+Open `studio.html`, or press F in the city to fly: point at a house to see its JSON, click it to open it in the studio.
+
+While you fly, pointing at anything (tree, hydrant, sign, pole, bus stop, bus, street, house) shows its record and how we know it, guesses included (`public/inspect.js` finds it, `public/facts.js` words the card).
 
 1. Type the address. The house loads on a small cutout of its surroundings; drag to look around it.
 2. Press **Copy prompt** and give it to any AI that can see pictures, with your photo.
@@ -47,7 +49,7 @@ Maintainers: `"repo": "owner/name"` in `public/project.json` makes the viewer li
 
 The credits at the bottom of the page are required by both licences; keep them.
 
-Invented, not data: wall colours and materials, windows, doors, storefronts, tree species (slim crowns = spruce),
+Invented, not data: wall colours and materials, windows, doors, storefronts, the species of trees that are not on the City's list (slim crowns = spruce),
 road widths where only a lane count exists, sidewalks on built-up streets with none mapped.
 Footprints with no height in the 2024 LiDAR are left out. Thick bush keeps at most 520 trees per 200 m square, with wider crowns.
 Rivers and ponds above lake level are painted on the ground and cannot be walked into.
@@ -68,12 +70,12 @@ Area and chunk size are in `tools/area.py`.
 
 ## Layers on top of the generated city
 - **Streets** (`public/streets.js`): real cross-sections (crowned asphalt, 15 cm curb, 2.1 m grass boulevard, 1.6 m sidewalk; curb and wide walk downtown; gravel shoulder on rural roads), lowered at driveways and crosswalks. At intersections (`corners()`) sidewalks run on to the curb with a ramp, and stop signs move to the corner with a stop line. It also holds the **placement rules**: map data is only a guide, `place()` moves each tree, pole, hydrant and sign to the nearest spot a city would use, or drops it if that is inside a building. Driveways and most street lights are invented by rule.
-- **City data** (`tools/civic.py` -> `public/data/city/`, drawn by `public/civic.js`): City of Thunder Bay open data gathered in Jandoue/Thunder-Bay (`raw/civic/`): tree species, hydrants, signs, poles, crosswalks, rails, bus stops (Nov 2019), restaurants, heritage and trail names. Signs are from Feb 2020. Hydrant colour and sign artwork are guesses. **Run it after every `tools/build.py`** (tree species are matched by position in the chunk file).
+- **City data** (`tools/civic.py` -> `public/data/city/`, drawn by `public/civic.js`): City of Thunder Bay open data gathered in Jandoue/Thunder-Bay (`raw/civic/`): trees, hydrants, signs, poles, crosswalks, rails, bus stops, restaurants, heritage and trail names. `python3 tools/civic_now.py` first fetches the City's newest tree list (September 2026: trees cut since 2024 come off the map, new ones are added) and the current bus stops. Full records for the cards are in `public/data/city/info/`. Signs are from 2020. Hydrant colour and sign artwork are guesses. **Run it after every `tools/build.py`** (tree species are matched by position in the chunk file).
 - **Buildings from photos** (`public/buildings/*.json`, one per building, format in `tools/EDITS.md`): the server picks up new files by itself; a broken file is skipped and reported. `node tools/buildings.js` checks them, also against the measured walls.
 - **Model viewer** (`public/studio.html`, `studio.js`, `prompt.js`, `check.js`): see above. `public/chunk.js` reads the city pieces for the city, the viewer and the checks.
 - **Landmarks** (`public/landmarks.js`, `public/landmarks.json` from `tools/elevators.py`): 18 grain elevators measured on the LiDAR, the Pagoda, and the Finnish Labour Temple with the Hoito as it stood before the December 2021 fire. Lettering, colours and window patterns come from looking at photos; no photo is used as a texture.
 - **Live buses** (`public/transit.js` the prediction, `public/buses.js` the drawing): Thunder Bay Transit reports where each bus was; its route, how late it is and its speed say where it is now, until the next report. `node tools/buses.js` turns the City's timetable (`http://api.nextlift.ca/gtfs.zip`) into `public/data/city/buses.json`, with every route laid in the right-hand lane; the publish workflow does this again every week, because a timetable runs out after a few months. `server.js` reads the live feed itself (`/buses`, every 10 s). A host that only serves files uses the addresses at `buses` in `public/project.json`: first a small Cloudflare service that passes the feed on (`cloudflare/buses/`, no secrets; deploy command in `build.js`), then a copy that [Jandoue/Thunder-Bay](https://github.com/Jandoue/Thunder-Bay) refreshes every 5 minutes. The colours of the bus are a guess.
-- **Trees and grass** (`public/trees.js`): three tree shapes; the nearest 90 are drawn in full detail. Broadleaf trees are kept pruned above head height.
+- **Trees and grass** (`public/trees.js`): ten tree shapes with their own bark (`SHAPES`); `SPECIES` in `public/civic.js` says which kind gets which shape, colour and proportions. The nearest 90 are drawn in full detail. Broadleaf trees are kept pruned above head height.
 - **Textures** (`public/tex/`, baked by `tools/textures.py`): ambientCG scans (CC0) used as soft surface detail; the map still decides every colour.
 - **Interiors** (`public/rooms.js`): a door with `"enter":"dominos"` opens a typical, not surveyed, interior.
 

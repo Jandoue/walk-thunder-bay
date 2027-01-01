@@ -26,34 +26,45 @@ def roadside(x,z,gap=.7): # never on the asphalt: step out to the curb; also giv
     return x,z,math.degrees(math.atan2(c.x-x,-(c.y-z)))%360,d
 indoors=lambda x,z:any(foot[i][0].contains(Point(x,z)) for i in ft.query(Point(x,z)))
 # ---------- trees ----------
-CL=[('purple','SCHUBERT|CRIMSON|ROYALTY|PURPLE|ROYAL RED'),('mountainash','MOUNTAIN ?ASH|MOUNTAIN ASH'),('silvermaple','SILVER'),('maple','MAPLE|BOXELDER'),('bluespruce','COLORADO|BLUE SPRUCE'),('spruce','SPRUCE'),('pine','PINE'),('cedar','CEDAR|JUNIPER'),('fir','FIR|HEMLOCK'),('tamarack','TAMARACK|LARCH'),('ash','ASH'),('linden','LINDEN|BASSWOOD'),('elm','ELM|HACKBERRY'),('birch','BIRCH'),('poplar','POPLAR|ASPEN|COTTONWOOD|WILLOW'),('oak','OAK'),('lilac','LILAC'),('fruit','CRAB|APPLE|CHERRY|PEAR|PLUM|SERVICEBERRY|HAWTHORN')]
-def kind(n):
-    n=re.sub(' +',' ',(n or '').upper())
-    return next((k for k,p in CL if re.search(r'\b(?:'+p+r')',n)),None)
-tr=L('trees/trees.json');P=xz([t['lat'] for t in tr],[t['lon'] for t in tr]);A=[];ref=[]
+# kinds are drawn by public/trees.js (SPECIES); the first rule that fits wins. Names the City leaves empty are read from the botanical name
+CL=[('purple','SCHUBERT|CRIMSON|ROYALTY|PURPLE|ROYAL RED'),('mountainash','MOUNTAIN ?ASH|ROWAN'),('birch','BIRCH'),('willow','WILLOW'),('poplar','POPLAR|ASPEN|COTTONWOOD|SWEDISH'),('silvermaple','SILVER (?:CLOUD )?MAPLE|MAPLE SILVER'),('maple','MAPLE|BOXELDER'),('bluespruce','COLORADO|BLUE SPRUCE|SPRUCE BLUE'),('spruce','SPRUCE'),('pine','PINE'),('cedar','CEDAR|JUNIPER'),('fir','FIR|HEMLOCK'),('tamarack','TAMARACK|LARCH'),('ash','ASH|WALNUT|BUTTERNUT|BUCKEYE|CHESTNUT|HORSECHES|CORK|LOCUST|HONEYLOCUST|CORKTREE|COFFEE'),('linden','LINDEN|BASSWOOD'),('elm','ELM|HACKBERRY|IRONWOOD'),('oak','OAK'),('lilac','LILAC|NANNYBERRY|ALDER|DOGWOOD|NANNY BERRY'),('fruit','CRAB|APPLE|CHERRY|CHOKECHERRY|PEAR|PLUM|SERVICE ?BERR?Y|HAWTHORN|STARLIGHT|STARLITE|GLADIATOR')]
+BOT=dict(ACER='maple',BETUL='birch',PICEA='spruce',PINUS='pine',POPUL='poplar',ULMUS='elm',TILIA='linden',QUERC='oak',MALUS='fruit',PRUNU='fruit',SYRIN='lilac',SORBU='mountainash',THUJA='cedar',ABIES='fir',LARIX='tamarack',SALIX='willow',FRAXI='ash')
+def kind(t):
+    n=re.sub(' +',' ',(t['common'] or '').upper());k=next((k for k,p in CL if re.search(r'\b(?:'+p+r')',n)),None) or BOT.get((t['botanical'] or '').strip().upper()[:5])
+    if not k: odd[n]+=1
+    return k
+odd=collections.Counter();info={k:dict(trees={},hydrants=[],signs=[],stops=[]) for k in H};five=lambda v:round(v,6)
+# two lists: Dec 2024 with addresses, Sep 2026 with what stands today. state 0: on both, 1: planted since. Trees cut since come off the map.
+old={t['unitid']:t for t in L('trees/trees.json')};new=L('now/trees.json')['trees'];tr=[{**t,**(old[t['unitid']] if t['unitid'] in old else {}),'common':t['common'],'botanical':t['botanical'],'lat':t['lat'],'lon':t['lon'],'state':int(t['unitid'] not in old)} for t in new if t['common']!='STUMP'];ids={t['unitid'] for t in new};cut=[t for u,t in old.items() if u not in ids]
+def note(t): return [t['common'],t['botanical'],t.get('civic_address'),t.get('street'),t.get('overhead'),t['unitid'],t['objectid'],t['globalid'],five(t['lat']),five(t['lon']),t['state']]
+P=xz([t['lat'] for t in tr],[t['lon'] for t in tr]);A=[];ref=[]
 for k,h in H.items():
     for n,t in enumerate(h['T']): A.append((X0+k[0]*C+t[1]/10,Z0+k[1]*C+t[2]/10));ref.append((k,n))
 A=np.array(A);kd=cKDTree(A);d,i=kd.query(P,k=4,distance_upper_bound=4.5);pairs=sorted((d[a,b],a,int(i[a,b])) for a in range(len(P)) for b in range(4) if np.isfinite(d[a,b]));ua,ub=set(),set()
 for q,a,b in pairs:
     if a in ua or b in ub: continue
-    ua.add(a);ub.add(b);s=kind(tr[a]['common']);stat['trees matched']+=1
-    if s: out[ref[b][0]]['species'][ref[b][1]]=s
+    ua.add(a);ub.add(b);s=kind(tr[a]);stat['trees matched']+=1;k,n=ref[b];info[k]['trees'][n]=note(tr[a])
+    if s: out[k]['species'][n]=s
+for t,q,b in zip(cut,*kd.query(xz([t['lat'] for t in cut],[t['lon'] for t in cut]))):
+    if q<2.5 and int(b) not in ub: ub.add(int(b));k,n=ref[b];out[k].setdefault('cut',[]).append(n);stat['trees cut since 2024']+=1
 near=kd.query(P)[0];seen=set()
 for a,t in enumerate(tr):
     x,z=P[a]
     if a in ua or not ok(x,z) or key(x,z) not in out: continue
-    h=tall(x,z)
-    if h<1.3: stat['trees gone by 2024']+=1;continue
+    h=tall(x,z);young=h<1.3 # too small for the scan, or planted after it
     c=(int(x//2),int(z//2))
-    if near[a]<2.5 or h>25 or c in seen or indoors(x,z): stat['trees part of a neighbour']+=1;continue
+    if near[a]<2.5 and not young or h>25 or c in seen or indoors(x,z): stat['trees part of a neighbour']+=1;continue
     q=roadside(x,z,.6)
     if not q or indoors(*q[:2]) or key(*q[:2])!=key(x,z): continue
-    x,z=q[:2];seen.add(c);s=kind(t['common']);out[key(x,z)]['trees'].append([r1(x),r1(z),r1(h),r1(min(3.5,max(.7,h*.28))),s or 'maple']);stat['trees added']+=1
+    x,z=q[:2];seen.add(c);s=kind(t);k=key(x,z)
+    if young: h=3.2
+    info[k]['trees'][f"a{len(out[k]['trees'])}"]=note(t);out[k]['trees'].append([r1(x),r1(z),r1(h),r1(1 if young else min(3.5,max(.7,h*.28))),s or 'leafy',*([1] if young else [])]);stat['young trees added' if young else 'trees added']+=1
+print('no kind for',odd.most_common(40))
 # ---------- hydrants ----------
 hy=L('fire-hydrants/hydrants.json')
-for x,z in xz([h['lat'] for h in hy],[h['lon'] for h in hy]):
+for h,(x,z) in zip(hy,xz([h['lat'] for h in hy],[h['lon'] for h in hy])):
     if not ok(x,z) or key(x,z) not in out or not (q:=roadside(x,z)) or indoors(*q[:2]): stat['hydrants skipped']+=1;continue
-    out[key(x,z)]['hydrants'].append([r1(q[0]),r1(q[1]),round(q[2])]);stat['hydrants']+=1
+    k=key(x,z);out[k]['hydrants'].append([r1(q[0]),r1(q[1]),round(q[2]),len(info[k]['hydrants'])]);info[k]['hydrants'].append([h['loc'],h['id'],h['fdmid'],h['beat'],h['rot'],h['node'],h['gid'],h['created'],h['updated'],h['lat'],h['lon']]);stat['hydrants']+=1
 # ---------- signs, with the light and hydro poles they hang on ----------
 def sign(s):
     c=(s['code'] or '').upper().replace(' ','');n=(s['name'] or '').lower();t=(s['text'] or '').lower();a=n+' '+t
@@ -75,14 +86,17 @@ for s,(x,z) in zip(ss,SP):
     g=next((post[a,b] for a in range(int(x)-1,int(x)+2) for b in range(int(z)-1,int(z)+2) if (a,b) in post and math.dist(post[a,b]['at'],(x,z))<1),None)
     if g is None: g=post[int(x),int(z)]=dict(at=(x,z),u=u,s=[])
     if u in 'LW': g['u']=u
-    if k and f is not None and [k,f] not in g['s']: g['s'].append([k,f]);stat['signs']+=1
+    if k and f is not None and [k,f] not in [q[:2] for q in g['s']]: g['s'].append([k,f,s]);stat['signs']+=1
 for g in post.values():
     x,z=g['at'];q=roadside(x,z)
     if not q or indoors(*q[:2]): stat['posts skipped']+=1;continue
-    o=out[key(x,z)];x,z,a,d=q
-    if g['u'] in 'LW' and d<25: o['poles'].append([r1(x),r1(z),round(a),g['u']]);stat['light poles' if g['u']=='L' else 'hydro poles']+=1
+    o=out[key(*g['at'])];x,z,a,d=q
+    if g['u'] in 'LW' and d<25: o['poles'].append([r1(x),r1(z),round(a),g['u'],1]);stat['light poles' if g['u']=='L' else 'hydro poles']+=1
     g['s'].sort(key=lambda s:ORDER.index(s[0]) if s[0] in ORDER else 9)
-    if g['s']: o['signs'].append([round(x,2),round(z,2),0 if g['u'] in 'LW' else 1,g['s'][:5]])
+    if g['s']:
+        I=info[key(*g['at'])]['signs'];n=[]
+        for _,_,w in g['s'][:5]: n.append(len(I));I.append([w['name'],w['text'],w['category'],w['code'],w['facing'],w['support'],w['material'],w['owner'],w['created'],w['updated'],w['objectid'],w['lat'],w['lon']])
+        o['signs'].append([round(x,2),round(z,2),0 if g['u'] in 'LW' else 1,[q[:2] for q in g['s'][:5]],n])
 # ---------- crosswalks, rails, bus stops ----------
 old=[line(r['p']) for h in H.values() for r in h['roads'] if r['k']=='crossing' and len(r['p'])>3];ot=STRtree(old)
 for c in L('school-crosswalks/crosswalks.json'):
@@ -99,9 +113,9 @@ for r in L('rail/rail.json'):
         if len(run)<4: continue
         s=[r1(v) for q in run for v in(q.x,q.y)];stat['rail km added']+=LineString(run).length/1000
         for k in {key(q.x,q.y) for q in run}&set(out): out[k]['rails'].append(s)
-with zipfile.ZipFile(R+'buses/gtfs_raw.zip') as zf: st=list(csv.DictReader(io.TextIOWrapper(zf.open('stops.txt'),'utf-8-sig')))
+with zipfile.ZipFile(R+'now/gtfs.zip') as zf: st=list(csv.DictReader(io.TextIOWrapper(zf.open('stops.txt'),'utf-8-sig')))
 for s,(x,z) in zip(st,xz([float(s['stop_lat']) for s in st],[float(s['stop_lon']) for s in st])):
-    if ok(x,z) and key(x,z) in out and (q:=roadside(x,z,1)) and not indoors(*q[:2]) and q[3]<30: out[key(x,z)]['stops'].append([r1(q[0]),r1(q[1]),round(q[2])]);stat['bus stops']+=1
+    if ok(x,z) and key(x,z) in out and (q:=roadside(x,z,1)) and not indoors(*q[:2]) and q[3]<30: k=key(x,z);out[k]['stops'].append([r1(q[0]),r1(q[1]),round(q[2]),len(info[k]['stops'])]);info[k]['stops'].append([s['stop_name'],s['stop_id'],s.get('wheelchair_boarding'),float(s['stop_lat']),float(s['stop_lon'])]);stat['bus stops']+=1
 # ---------- restaurants, heritage, trails: names ----------
 # Restaurants come from Justthemenu.ca without a licence to republish: they go to public/local/shops.json, which stays out of the repository. No file, no restaurants.
 W=json.load(open('public/data/world.json'));norm=lambda s:re.sub('[^a-z0-9]','',s.lower());have=collections.defaultdict(list);places=[]
@@ -135,4 +149,6 @@ for s in L('trails/trails.json')['trails']:
     q=s['points'][len(s['points'])//2];place(s['name'],*xz([q[0]],[q[1]])[0])
 os.makedirs('public/local',exist_ok=True);json.dump(dict(places=mine,shops={f'{k[0]}_{k[1]}':[q[2] for q in o['shops']] for k,o in out.items() if o['shops']}),open('public/local/shops.json','w'),separators=(',',':'),ensure_ascii=False);places=places[len(mine):]
 for k,o in out.items(): o['shops']=[];json.dump({a:b for a,b in o.items() if b},open(f'{OUT}{k[0]}_{k[1]}.json','w'),separators=(',',':'))
+os.makedirs(OUT+'info',exist_ok=True)
+for k,o in info.items(): json.dump({a:b for a,b in o.items() if b},open(f'{OUT}info/{k[0]}_{k[1]}.json','w'),separators=(',',':'),ensure_ascii=False)
 json.dump(places,open(OUT+'places.json','w'),separators=(',',':'),ensure_ascii=False);print({k:round(v,1) for k,v in stat.items()});print(collections.Counter(s[0].split(':')[0] for o in out.values() for g in o['signs'] for s in g[3]).most_common())

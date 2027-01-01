@@ -1,12 +1,16 @@
 // City of Thunder Bay open data: species of street trees, hydrants, traffic signs, light and hydro poles, bus stops, extra rails and crosswalks. Files come from tools/civic.py
 import * as T from 'three';
-// [conifer, hue, saturation, lightness] of the crown in summer
-export const SPECIES = { maple: [0, .25, .42, .26], silvermaple: [0, .24, .26, .36], purple: [0, .95, .32, .15], ash: [0, .26, .40, .30], linden: [0, .28, .42, .25], elm: [0, .27, .36, .27], birch: [0, .22, .42, .35], poplar: [0, .23, .34, .37], oak: [0, .25, .44, .23], lilac: [0, .28, .34, .28], fruit: [0, .24, .38, .31], mountainash: [0, .22, .42, .29], spruce: [1, .33, .26, .17], bluespruce: [1, .46, .20, .27], pine: [1, .27, .30, .21], cedar: [1, .23, .34, .22], fir: [1, .36, .30, .15], tamarack: [1, .22, .40, .33] };
+// [conifer, hue, saturation, lightness of the crown in summer, shape in trees.js, crown radius / height: least, most, least height where the scan is unclear]
+export const SPECIES = { 
+  maple: [0, .25, .42, .26, 0, .3, .46, 6], silvermaple: [0, .24, .26, .36, 0, .32, .48, 7], purple: [0, .95, .32, .15, 1, .28, .42, 5], ash: [0, .26, .40, .30, 1, .26, .4, 6.4], linden: [0, .28, .42, .25, 1, .25, .36, 6.4], elm: [0, .27, .36, .27, 1, .3, .46, 6.4], oak: [0, .25, .44, .23, 0, .32, .48, 6.4], leafy: [0, .245, .40, .29, 1, .27, .46, 6.4],
+  birch: [0, .225, .46, .35, 3, .2, .29, 6.4], poplar: [0, .23, .34, .37, 4, .16, .28, 7], willow: [0, .21, .38, .36, 9, .36, .5, 6], lilac: [0, .28, .34, .28, 8, .34, .5, 4.6], fruit: [0, .24, .38, .31, 8, .36, .52, 4.6], mountainash: [0, .22, .42, .29, 8, .3, .44, 5],
+  spruce: [1, .33, .26, .17, 2, .15, .3, 0], bluespruce: [1, .46, .20, .27, 2, .2, .34, 0], fir: [1, .36, .30, .15, 2, .13, .22, 0], pine: [1, .27, .30, .23, 5, .2, .34, 0], cedar: [1, .23, .34, .22, 6, .14, .24, 0], tamarack: [1, .22, .40, .33, 7, .15, .25, 0]
+ };
 export function merge(c, o) { // before the chunk is built
-  const d = c.d; c.civic = o; for (const p of o.rails || []) d.rails.push(p); for (const p of o.cross || []) d.roads.push({ k: 'crossing', w: 2.4, m: 0, s: 0, p }); d.signs.push(...o.shops || []);
+  const d = c.d; c.civic = o; c.measured = c.trees; for (const p of o.rails || []) d.rails.push(p); for (const p of o.cross || []) d.roads.push({ k: 'crossing', w: 2.4, m: 0, s: 0, p }); d.signs.push(...o.shops || []);
   const n = c.trees.length / 6, add = o.trees || [], sp = c.species = new Array(n + add.length); for (const k in o.species || {}) sp[k] = SPECIES[o.species[k]];
-  if (add.length) { const t = new Uint16Array((n + add.length) * 6); t.set(c.trees); add.forEach(([x, z, h, r, s], i) => { const u = x - c.x0, v = z - c.z0; sp[n + i] = SPECIES[s]; t.set([Math.min(3, v / 200 | 0) * 4 + Math.min(3, u / 200 | 0), u * 10, v * 10, h * 100, r * 100, 0], (n + i) * 6); }); c.trees = t; }
-  sp.forEach((s, i) => { if (s) c.trees[i * 6 + 5] = s[0]; });
+  if (add.length) { const t = new Uint16Array((n + add.length) * 6); t.set(c.trees); add.forEach(([x, z, h, r, s, young], i) => { if (young) (c.young ||= new Set()).add(n + i); const u = x - c.x0, v = z - c.z0; sp[n + i] = SPECIES[s]; t.set([Math.min(3, v / 200 | 0) * 4 + Math.min(3, u / 200 | 0), u * 10, v * 10, h * 100, r * 100, 0], (n + i) * 6); }); c.trees = t; }
+  c.listed = n; if (c.trees === c.measured) c.trees = c.trees.slice(); sp.forEach((s, i) => { if (s) c.trees[i * 6 + 5] = s[0]; }); for (const i of o.cut || []) c.trees[i * 6 + 3] = 0;
 }
 // ---------- sign faces, painted once onto one sheet ----------
 const S = 128, N = 16, sheet = document.createElement('canvas'); sheet.width = sheet.height = S * N; const g = sheet.getContext('2d'), cells = new Map(), tex = new T.CanvasTexture(sheet); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
@@ -40,9 +44,9 @@ export const shared = [hydrant, light, hydro, post];
 const m4 = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), v = new T.Vector3(), s3 = new T.Vector3();
 export function draw(c, ground, put) {
   const o = c.civic; if (!o) return; const many = (geo, l) => { if (!l.length) return; const m = new T.InstancedMesh(geo, propM, l.length); l.forEach(([x, z, a, h = 1], i) => m.setMatrixAt(i, m4.compose(v.set(x, ground(x, z) - .03, z), q.setFromAxisAngle(up, -a * Math.PI / 180), s3.set(1, h, 1)))); m.computeBoundingSphere(); put(m, true); };
-  many(hydrant, o.hydrants || []); for (const [k, geo] of [['L', light], ['W', hydro]]) many(geo, (o.poles || []).filter(p => p[3] === k).map(p => p.slice(0, 3)));
+  many(hydrant, (o.hydrants || []).map(p => p.slice(0, 3))); for (const [k, geo] of [['L', light], ['W', hydro]]) many(geo, (o.poles || []).filter(p => p[3] === k).map(p => p.slice(0, 3)));
   const p = [], n = [], uv = [], ix = [], posts = [], plate = (x, y, z, f, k, size, off) => { const a = f * Math.PI / 180, nx = Math.sin(a), nz = -Math.cos(a), i = cell(k), h = size / 2, tx = nz * h, tz = -nx * h, b = p.length / 3, e = .002, u = i % N / N, w = 1 - (i / N | 0) / N, d = 1 / N; x += nx * off; z += nz * off; p.push(x - tx, y - h, z - tz, x + tx, y - h, z + tz, x + tx, y + h, z + tz, x - tx, y + h, z - tz); uv.push(u + e, w - d + e, u + d - e, w - d + e, u + d - e, w - e, u + e, w - e); for (let j = 0; j < 4; j++) n.push(nx, 0, nz); ix.push(b, b + 1, b + 2, b, b + 2, b + 3); };
-  for (const [x, z, own, l] of o.signs || []) { const y = ground(x, z), at = {}; let t = 0; for (const [k, f] of l) { const s = SIZE[k] || .6, top = at[f] ?? 2.75, mid = top - s / 2; if (top - s < .6) continue; plate(x, y + mid, z, f, k, s, own ? .03 : .17); at[f] = top - s - .04; t = 2.75; } if (own && t) posts.push([x, z, l[0][1], t]); }
+  for (const g of o.signs || []) { const [x, z, own, l] = g, y = ground(x, z), at = {}; g.mid = []; let t = 0; for (const [k, f] of l) { const s = SIZE[k] || .6, top = at[f] ?? 2.75, mid = top - s / 2; if (top - s < .6) continue; plate(x, y + mid, z, f, k, s, own ? .03 : .17); g.mid[l.findIndex(q => q[0] === k && q[1] === f)] = y + mid; at[f] = top - s - .04; t = 2.75; } if (own && t) posts.push([x, z, l[0][1], t]); }
   for (const [x, z, a] of o.stops || []) { const y = ground(x, z); posts.push([x, z, a + 90, 2.6]); for (const f of [a + 90, a + 270]) plate(x, y + 2.35, z, f, 'stopBus', .45, .03); }
   many(post, posts); if (p.length) { const b = new T.BufferGeometry(); b.setAttribute('position', new T.Float32BufferAttribute(p, 3)); b.setAttribute('normal', new T.Float32BufferAttribute(n, 3)); b.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); b.setIndex(ix); put(new T.Mesh(b, signM), false); }
 }

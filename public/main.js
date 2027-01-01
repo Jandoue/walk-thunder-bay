@@ -4,7 +4,7 @@ import { wallMaterial, roofMaterial, groundMaterial, skyMaterial, waterMaterial,
 import { prepare, draw } from './edits.js';
 import { fetchPiece, node as hN, bare as gC } from './chunk.js';
 import { plots } from './plot.js';
-import { editMode } from './editmode.js';
+import { inspector } from './inspect.js';
 import { queue } from './pending.js';
 import { buses } from './buses.js';
 import { search, unpack } from './places.js';
@@ -77,15 +77,15 @@ const trunk = (h, r) => { const g = new T.CylinderGeometry(r * .6, r, h, 6).tran
 const cone = (r, h, y) => { const g = new T.ConeGeometry(r, h, 9).translate(0, y + h / 2, 0), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, .5, .985); return tint(g, white, yy => .5 + .55 * yy); };
 const spruce = merge([trunk(.2, .09), cone(1, .36, .1), cone(.84, .32, .27), cone(.66, .29, .43), cone(.47, .25, .59), cone(.28, .25, .75)]);
 const blob = (() => { const g = new T.IcosahedronGeometry(1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = .8 + .3 * rnd(Math.round(p.getX(i) * 50) + Math.round(p.getY(i) * 50) * 3.1 + Math.round(p.getZ(i) * 50) * 7.7); p.setXYZ(i, p.getX(i) * k, .63 + p.getY(i) * .36 * k, p.getZ(i) * k); } g.computeVertexNormals(); const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, .5, .985); return merge([trunk(.45, .07), tint(g, white, y => .2 + .42 * y)]); })();
-const leafM = leafMaterial(CLOCK, SUN, true), heroM = leafMaterial(CLOCK, SUN), solidM = new T.MeshLambertMaterial({ vertexColors: true });
+const leafM = SHAPES.map((_, v) => leafMaterial(CLOCK, SUN, true, v)), heroM = SHAPES.map((_, v) => leafMaterial(CLOCK, SUN, false, v)), solidM = new T.MeshLambertMaterial({ vertexColors: true });
 const low = tint((() => { const g = new T.IcosahedronGeometry(1, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * .95, .6 + p.getY(i) * .4, p.getZ(i) * .95); g.computeVertexNormals(); return g; })(), white, y => .2 + .42 * y), lowC = tint(new T.ConeGeometry(1, .92, 5).translate(0, .54, 0), white, y => .5 + .55 * y);
 const m4 = new T.Matrix4(), quat = new T.Quaternion(), up = new T.Vector3(0, 1, 0), tcol = new T.Color(), v3 = new T.Vector3(), s3 = new T.Vector3();
-function plant(t, l, con, v) { // one tile's leafy trees or conifers, as near / middle / far meshes sharing the same placements
-  const c = t.c, n = l.length, M = new T.InstancedBufferAttribute(new Float32Array(n * 16), 16), K = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+function plant(t, l, con) { // one tile's leafy trees or conifers: one mesh per shape up close, one mesh for all of them further away, sharing the same placements
+  const c = t.c, n = l.length, M = new T.InstancedBufferAttribute(new Float32Array(n * 16), 16), K = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3), form = i => c.species?.[i / 6]?.[4] ?? (con ? 2 : (i / 6 * 7 >> 1) % 2); l.sort((a, b) => form(a) - form(b));
   l.forEach((i, k) => { const x = c.x0 + c.trees[i + 1] / 10, z = c.z0 + c.trees[i + 2] / 10, h = c.trees[i + 3] / 100, r = c.trees[i + 4] / 100; m4.compose(v3.set(x, gS(c, x, z) - .1, z), quat.setFromAxisAngle(up, rnd(i) * 6.28), s3.set(r, h + .3, r)).toArray(M.array, k * 16); const sp = c.species?.[i / 6]; sp ? tcol.setHSL(sp[1] + rnd(i + 3) * .025, sp[2], sp[3] * (.9 + rnd(i + 5) * .25)) : con ? tcol.setHSL(.29 + rnd(i + 3) * .07, .30, .15 + rnd(i + 5) * .06) : tcol.setHSL(.215 + rnd(i + 3) * .075, .42, .27 + rnd(i + 5) * .10); tcol.toArray(K.array, k * 3); });
-  (t.inst ||= []).push({ v, M: M.array, K: K.array, n });
-  (con ? [[SHAPES[v][1], leafM], [spruce, solidM], [lowC, solidM]] : [[SHAPES[v][1], leafM], [blob, solidM], [low, solidM]]).forEach(([g, m], q) => { const o = new T.InstancedMesh(g, m, 1); o.count = n; o.instanceMatrix = M; o.instanceColor = K; o.boundingSphere = t.ball; o.castShadow = q < 2; o.receiveShadow = !q; o.visible = false; c.group.add(o); t.trees[q].push(o); });
-  t.nTrees += n;
+  const put = (g, m, q, M, K, n) => { const o = new T.InstancedMesh(g, m, 1); o.count = n; o.instanceMatrix = M; o.instanceColor = K; o.boundingSphere = t.ball; o.castShadow = q < 2; o.receiveShadow = !q; o.visible = false; c.group.add(o); t.trees[q].push(o); };
+  for (let a = 0; a < n;) { const v = form(l[a]); let b = a; while (b < n && form(l[b]) === v) b++; const P = M.array.slice(a * 16, b * 16), Q = K.array.slice(a * 3, b * 3); (t.inst ||= []).push({ v, M: P, K: Q, n: b - a }); put(SHAPES[v][1], leafM[v], 0, new T.InstancedBufferAttribute(P, 16), new T.InstancedBufferAttribute(Q, 3), b - a); a = b; }
+  put(con ? spruce : blob, solidM, 1, M, K, n); put(con ? lowC : low, solidM, 2, M, K, n); t.nTrees += n;
 }
 // ---------- signs, signals, lamps, decks, fences ----------
 function textMesh(items, { cw, ch, cols, bg, fg, font }, into) {
@@ -152,7 +152,7 @@ function* build(c) { // one chunk in small steps, so walking never stutters
   const mine = (id, k, i) => c.skip.has(id) && c.edits.forEach(e => { if (e.ids?.includes(id)) (e[k] ||= []).push(i); }); for (const e of c.edits) { e.walls = []; e.roofs = []; }
   for (let i = 0; i < c.walls.length; i += 10) { const id = c.walls[i + 9] >> 5; if (c.skip.has(id)) mine(id, 'walls', i); else wb[bt[id]].push(i); } for (let i = 0; i < c.roofs.length; i += 10) { const id = c.roofs[i + 9] >> 3; if (c.skip.has(id)) mine(id, 'roofs', i); else rb[bt[id]].push(i); } for (let i = 0; i < c.trees.length; i += 6) if (c.trees[i + 3]) tb[c.trees[i]][c.trees[i + 5]].push(i);
   const put = (g, m) => { const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; c.group.add(o); }; yield;
-  for (let k = 0; k < tiles.length; k++) { if (wb[k].length) { put(wallGeo(c.walls, wb[k]), MAT.wall); yield; } if (rb[k].length) { put(roofGeo(c.roofs, rb[k]), MAT.roof); yield; } for (const v of [0, 1, 2]) { const l = v === 2 ? tb[k][1] : tb[k][0].filter(i => (i / 6 * 7 >> 1) % 2 === v); if (l.length) { plant(tiles[k], l, v === 2, v); yield; } } tiles[k].ew = eaveWalls(c.walls, wb[k]); }
+  for (let k = 0; k < tiles.length; k++) { if (wb[k].length) { put(wallGeo(c.walls, wb[k]), MAT.wall); yield; } if (rb[k].length) { put(roofGeo(c.roofs, rb[k]), MAT.roof); yield; } for (const con of [0, 1]) if (tb[k][con].length) { plant(tiles[k], tb[k][con], con); yield; } tiles[k].ew = eaveWalls(c.walls, wb[k]); }
   if (c.edits.length) { try { draw(c, (x, z) => gC(c, x, z), o => { o.castShadow = o.receiveShadow = true; c.group.add(o); }); } catch (e) { console.error('edit', e); } yield; }
   drawLandmarks(c, o => c.group.add(o)); yield;
   drawCivic(c, (x, z) => gS(c, x, z), (o, s) => { o.castShadow = s; o.receiveShadow = true; c.group.add(o); }); yield;
@@ -165,7 +165,7 @@ async function fetchChunk(k, i, j) {
   try { const [b, o] = await Promise.all([fetchPiece(i, j), get(`city/${i}_${j}.json`).then(r => r.json()).catch(e => (console.warn('city data', e.message), null))]), { d, ...rest } = b; Object.assign(c, rest); if (c.gone) return; c.d = d; if (o) addCivic(c, { ...o, shops: LOCAL.shops?.[i + '_' + j] }); claim(c, C); plots(c, EDITS); plan(c); prepare(c, EDITS, C); solidify(c); c.job = build(c); c.fails = 0; }
   catch (e) { chunks.delete(k); retry.set(k, performance.now() + 4000); console.warn('chunk', i, j, e.message); } finally { pending--; }
 }
-function drop(c) { c.gone = true; chunks.delete(c.k); near.remove(c.group); maskD[c.j * W.nx + c.i] = 0; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = true; const shared = new Set([...civicShapes, ...SHAPES.flat(), blob, spruce, low, lowC, cube, sea]); c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); const m = o.material; if (m && m.map && m !== leafM && m !== heroM && !m.userData.keep) { m.map.dispose(); m.dispose(); } }); for (const t of c.tiles) if (t.geo) t.geo.forEach(g => g && g.dispose()); }
+function drop(c) { c.gone = true; chunks.delete(c.k); near.remove(c.group); maskD[c.j * W.nx + c.i] = 0; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = true; const shared = new Set([...civicShapes, ...SHAPES.flat(), blob, spruce, low, lowC, cube, sea]); c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); const m = o.material; if (m && m.map && !m.userData.keep) { m.map.dispose(); m.dispose(); } }); for (const t of c.tiles) if (t.geo) t.geo.forEach(g => g && g.dispose()); }
 let pending = 0; const retry = new Map(), rectD = (c, x, z) => Math.max(0, Math.abs(x - c.x0 - C / 2) - C / 2, Math.abs(z - c.z0 - C / 2) - C / 2), NEAR = 1500, FAR = 2000;
 function stream(x, z) {
   const ci = Math.floor((x - W.x0) / C), cj = Math.floor((z - W.z0) / C), want = [];
@@ -188,11 +188,11 @@ async function teleport(x, z, tx, tz) {
   clearTimeout(slow); if (me !== trip) return; $('#wait').style.display = 'none'; P.x = x; P.z = z; P.y = surface(x, z, 1e4); P.vy = 0; P.air = false; P.pitch = 0; P.busy = false; if (tx !== undefined && Math.hypot(tx - x, tz - z) > 1) P.yaw = Math.atan2(-(tx - x), -(tz - z)); if (was) label(); tick(3);
 }
 function toggleFly() { if (P.busy || room) return; P.fly = !P.fly; P.vy = 0; if (P.fly) P.y += 12; else if (!at(P.x, P.z) || building(P.x, P.z) !== undefined || !dry(P.x, P.z, P.y)) teleport(P.x, P.z); label(); }
-const label = () => $('#fly').textContent = P.fly ? 'Land' : 'Fly';
+const label = () => { $('#fly').textContent = P.fly ? 'Land' : 'Fly'; if (edit.on === P.fly) return; drag = null; edit.set(P.fly); if (P.fly) document.exitPointerLock?.(); else lock(); }; // flying: the mouse is free to point at things
 function move(dt) {
   let f = (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown')) - stick.y, s = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x; const L = Math.hypot(f, s); if (L > 1) { f /= L; s /= L; }
   if (room) { if (!busy) roomMove(dt, f, s); return; }
-  const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = P.fly ? (run ? 110 : 32) : run ? 7 : 2.4, sn = Math.sin(P.yaw), cs = Math.cos(P.yaw), dx = (-sn * f + cs * s) * v * dt, dz = (-cs * f - sn * s) * v * dt;
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = P.fly ? (run ? 170 : 50) : run ? 7 : 2.4, sn = Math.sin(P.yaw), cs = Math.cos(P.yaw), dx = (-sn * f + cs * s) * v * dt, dz = (-cs * f - sn * s) * v * dt;
   if (P.fly) { P.x += dx; P.z += dz; P.y += ((keys.has('Space') ? 1 : 0) - (keys.has('KeyC') || keys.has('ControlLeft') ? 1 : 0) + f * Math.sin(P.pitch)) * v * dt; P.y = Math.max(surface(P.x, P.z, P.y) + .5, Math.min(P.y, 1500)); }
   else {
     const n = Math.ceil(Math.hypot(dx, dz) / .2) || 1; for (let i = 0; i < n; i++) { const q = { x: P.x + dx / n, z: P.z + dz / n }; push(q); if (!at(q.x, q.z) || building(q.x, q.z) !== undefined) continue; if (dry(q.x, q.z, P.y)) { P.x = q.x; P.z = q.z; } else if (dry(q.x, P.z, P.y) && building(q.x, P.z) === undefined) P.x = q.x; else if (dry(P.x, q.z, P.y) && building(P.x, q.z) === undefined) P.z = q.z; }
@@ -201,7 +201,7 @@ function move(dt) {
   P.x = Math.max(LIM[0], Math.min(LIM[2], P.x)); P.z = Math.max(LIM[1], Math.min(LIM[3], P.z));
 }
 // ---------- detail follows you ----------
-const heroes = SHAPES.map(s => { const o = new T.InstancedMesh(s[0], heroM, 90); o.instanceColor = new T.InstancedBufferAttribute(new Float32Array(270), 3); o.count = 0; o.receiveShadow = true; o.frustumCulled = false; near.add(o); return o; }), lawn = new Map(); let heroAt = [1e9, 0, 0];
+const heroes = SHAPES.map((s, v) => { const o = new T.InstancedMesh(s[0], heroM[v], 90); o.instanceColor = new T.InstancedBufferAttribute(new Float32Array(270), 3); o.count = 0; o.receiveShadow = true; o.frustumCulled = false; near.add(o); return o; }), lawn = new Map(); let heroAt = [1e9, 0, 0];
 function closeUp() { // fully modelled trees and grass blades right around the walker
   if (fr % 90 === 0 || Math.hypot(P.x - heroAt[0], P.z - heroAt[1]) > 3) { heroAt = [P.x, P.z]; const l = []; for (const c of chunks.values()) if (c.ready) for (const t of c.tiles) if (t.inst && dist(t) < TILE / 2 + 48) for (const q of t.inst) for (let k = 0; k < q.n; k++) { const d = Math.hypot(q.M[k * 16 + 12] - P.x, q.M[k * 16 + 14] - P.z); if (d < 48) l.push([d, q, k]); } l.sort((a, b) => a[0] - b[0]); const rad = l.length > 90 ? l[90][0] : 48; for (const o of heroes) o.count = 0;
     for (const [d, q, k] of l) { if (d >= rad) break; const o = heroes[q.v]; o.instanceMatrix.array.set(q.M.subarray(k * 16, k * 16 + 16), o.count * 16); o.instanceColor.array.set(q.K.subarray(k * 3, k * 3 + 3), o.count++ * 3); } for (const o of heroes) { o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true; } PLAYER.value.set(P.x, P.z, rad); }
@@ -264,12 +264,12 @@ get('city/addresses.json').then(r => r.json()).then(o => { for (const p of unpac
 const q = $('#q'), res = $('#res'), lookup = search(W.places); let hits = [], sel = 0;
 const find = () => { hits = lookup(q.value, 9).hits; sel = 0; show(q.value.trim()); };
 const show = typed => { res.replaceChildren(...hits.map((h, i) => { const b = document.createElement('button'); b.textContent = h[0]; b.className = i === sel ? 'on' : ''; b.onclick = () => pick(h); return b; })); if (typed && !hits.length) res.textContent = 'No match in Thunder Bay'; };
-const pick = h => { teleport(h[2], h[3], h[4], h[5]); q.value = ''; hits = []; show(); q.blur(); begin(); };
+const pick = h => { teleport(h[2], h[3], h[4], h[5]); q.value = ''; hits = []; show(); q.blur(); lock(); };
 q.oninput = find; q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && hits[sel]) pick(hits[sel]); else if (e.key === 'Escape') { q.value = ''; find(); q.blur(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(1); } };
 // ---------- input ----------
 const cv = $('#c'), touch = matchMedia('(pointer:coarse)').matches; if (touch) document.body.classList.add('touch');
-const edit = editMode({ cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
-const lock = () => { if (!touch && !edit.on) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } }, begin = lock;
+const edit = inspector({ bus, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
+const lock = () => { if (!touch && !edit.on) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } };
 const look = (dx, dy, k) => { P.yaw -= dx * k; P.pitch = Math.max(-1.5, Math.min(1.5, P.pitch - dy * k)); };
 let drag = null, down = null;
 cv.onpointerdown = e => { q.blur(); if (edit.on) { drag = e; down = [e.clientX, e.clientY]; edit.aim(e); return; } if (touch) { drag = e; return; } document.pointerLockElement ? use() : (drag = e, lock()); };
@@ -313,9 +313,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 window.walk = { edit, bus, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
-const toggleEdit = () => { if (room || busy || edit.studio) return; const v = !edit.on; if (v) { begin(); document.exitPointerLock?.(); } drag = null; edit.set(v); if (!v) lock(); }; $('#add').onclick = toggleEdit;
 const due = await queue({ enter: to => { keys.clear(); drag = null; edit.enter(to); }, free: () => document.exitPointerLock?.() }); addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && e.code === 'KeyR' && !edit.studio && e.target.tagName !== 'INPUT' && !room && !busy) due.toggle(); });
-addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && (e.code === 'KeyP' || e.code === 'Escape' && edit.on)) toggleEdit(); });
 const spot = location.hash.slice(1).split(',').map(Number), pagoda = W.places.find(p => /pagoda/i.test(p[0]));
 if (spot.length === 3 && spot.every(Number.isFinite)) { await teleport(spot[0], spot[1]); P.yaw = spot[2]; } else if (pagoda) await teleport(pagoda[2], pagoda[3], pagoda[4], pagoda[5]); else await teleport(0, 0);
 tick(8); requestAnimationFrame(t => { last = t; frame(t); $('#start').style.display = 'none'; });
