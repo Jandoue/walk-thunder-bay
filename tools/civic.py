@@ -33,7 +33,7 @@ def kind(t):
     n=re.sub(' +',' ',(t['common'] or '').upper());k=next((k for k,p in CL if re.search(r'\b(?:'+p+r')',n)),None) or BOT.get((t['botanical'] or '').strip().upper()[:5])
     if not k: odd[n]+=1
     return k
-odd=collections.Counter();info={k:dict(trees={},hydrants=[],signs=[],stops=[]) for k in H};five=lambda v:round(v,6)
+odd=collections.Counter();info={k:dict(trees={},hydrants=[],signs=[],stops=[],lights=[]) for k in H};five=lambda v:round(v,6)
 # two lists: Dec 2024 with addresses, Sep 2026 with what stands today. state 0: on both, 1: planted since. Trees cut since come off the map.
 old={t['unitid']:t for t in L('trees/trees.json')};new=L('now/trees.json')['trees'];tr=[{**t,**(old[t['unitid']] if t['unitid'] in old else {}),'common':t['common'],'botanical':t['botanical'],'lat':t['lat'],'lon':t['lon'],'state':int(t['unitid'] not in old)} for t in new if t['common']!='STUMP'];ids={t['unitid'] for t in new};cut=[t for u,t in old.items() if u not in ids]
 def note(t): return [t['common'],t['botanical'],t.get('civic_address'),t.get('street'),t.get('overhead'),t['unitid'],t['objectid'],t['globalid'],five(t['lat']),five(t['lon']),t['state']]
@@ -65,6 +65,16 @@ hy=L('fire-hydrants/hydrants.json')
 for h,(x,z) in zip(hy,xz([h['lat'] for h in hy],[h['lon'] for h in hy])):
     if not ok(x,z) or key(x,z) not in out or not (q:=roadside(x,z)) or indoors(*q[:2]): stat['hydrants skipped']+=1;continue
     k=key(x,z);out[k]['hydrants'].append([r1(q[0]),r1(q[1]),round(q[2]),len(info[k]['hydrants'])]);info[k]['hydrants'].append([h['loc'],h['id'],h['fdmid'],h['beat'],h['rot'],h['node'],h['gid'],h['created'],h['updated'],h['lat'],h['lon']]);stat['hydrants']+=1
+# ---------- street lights: the City's list; L on its own pole, B on a wooden hydro pole, P a short lamp away from the road ----------
+lights=[];LP=[]
+for t,(x,z) in zip(li:=L('now/lights.json')['lights'],xz([t['lat'] for t in li],[t['lon'] for t in li])):
+    if not ok(x,z) or key(x,z) not in out: stat['lights outside the map']+=1;continue
+    lights.append(t);LP.append((x,z))
+lk=cKDTree(LP);used=set()
+def light(x,z,a,i,kind): # i: its place in the list
+    used.add(i);used.update(lk.query_ball_point(LP[i],1));t=lights[i];k=key(*LP[i]);out[k]['poles'].append([r1(x),r1(z),round(a),kind,len(info[k]['lights'])]);info[k]['lights'].append([t['unitid'],t['objectid'],t['globalid'],t['lat'],t['lon']]);stat['lights '+kind]+=1
+def lit(x,z,far): # the nearest light that has no pole yet
+    d,i=lk.query((x,z),k=3);return next((int(j) for q,j in zip(d,i) if q<far and int(j) not in used),None)
 # ---------- signs, with the light and hydro poles they hang on ----------
 def sign(s):
     c=(s['code'] or '').upper().replace(' ','');n=(s['name'] or '').lower();t=(s['text'] or '').lower();a=n+' '+t
@@ -91,12 +101,20 @@ for g in post.values():
     x,z=g['at'];q=roadside(x,z)
     if not q or indoors(*q[:2]): stat['posts skipped']+=1;continue
     o=out[key(*g['at'])];x,z,a,d=q
-    if g['u'] in 'LW' and d<25: o['poles'].append([r1(x),r1(z),round(a),g['u'],1]);stat['light poles' if g['u']=='L' else 'hydro poles']+=1
+    hang=g['u'] in 'LW' and d<25;i=lit(*g['at'],5 if g['u']=='L' else 4) if hang else None
+    if i is not None: light(x,z,a,i,'L' if g['u']=='L' else 'B')
+    elif g['u']=='W' and hang: o['poles'].append([r1(x),r1(z),round(a),'W']);stat['hydro poles']+=1
+    elif g['u']=='L': hang=any(math.dist(LP[j],g['at'])<5 for j in lk.query_ball_point(g['at'],5)) # a second sign post on the same light, or no light here any more: then the sign gets its own post
     g['s'].sort(key=lambda s:ORDER.index(s[0]) if s[0] in ORDER else 9)
     if g['s']:
         I=info[key(*g['at'])]['signs'];n=[]
         for _,_,w in g['s'][:5]: n.append(len(I));I.append([w['name'],w['text'],w['category'],w['code'],w['facing'],w['support'],w['material'],w['owner'],w['created'],w['updated'],w['objectid'],w['lat'],w['lon']])
-        o['signs'].append([round(x,2),round(z,2),0 if g['u'] in 'LW' else 1,[q[:2] for q in g['s'][:5]],n])
+        o['signs'].append([round(x,2),round(z,2),0 if hang else 1,[q[:2] for q in g['s'][:5]],n])
+for i,(x,z) in enumerate(LP):
+    if i in used: continue
+    q=roadside(x,z)
+    if not q or indoors(*q[:2]): stat['lights skipped']+=1;continue
+    c=rt.nearest(Point(x,z));light(*q[:3],i,'P' if q[3]-roads[c][1]['w']/2>10 else 'L')
 # ---------- crosswalks, rails, bus stops ----------
 old=[line(r['p']) for h in H.values() for r in h['roads'] if r['k']=='crossing' and len(r['p'])>3];ot=STRtree(old)
 for c in L('school-crosswalks/crosswalks.json'):

@@ -268,13 +268,13 @@ const pick = h => { teleport(h[2], h[3], h[4], h[5]); q.value = ''; hits = []; s
 q.oninput = find; q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && hits[sel]) pick(hits[sel]); else if (e.key === 'Escape') { q.value = ''; find(); q.blur(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(1); } };
 // ---------- input ----------
 const cv = $('#c'), touch = matchMedia('(pointer:coarse)').matches; if (touch) document.body.classList.add('touch');
-const edit = inspector({ bus, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
+const edit = inspector({ bus, touch, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
 const lock = () => { if (!touch && !edit.on) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } };
 const look = (dx, dy, k) => { P.yaw -= dx * k; P.pitch = Math.max(-1.5, Math.min(1.5, P.pitch - dy * k)); };
 let drag = null, down = null;
 cv.onpointerdown = e => { q.blur(); if (edit.on) { drag = e; down = [e.clientX, e.clientY]; edit.aim(e); return; } if (touch) { drag = e; return; } document.pointerLockElement ? use() : (drag = e, lock()); };
 addEventListener('pointermove', e => { if (edit.on && e.target === cv) edit.aim(e); if (document.pointerLockElement === cv) look(e.movementX, e.movementY, .0022 * cam.fov / 68); else if (drag && e.pointerId === drag.pointerId) { look(e.clientX - drag.clientX, e.clientY - drag.clientY, .005); drag = e; } });
-addEventListener('pointerup', e => { if (drag?.pointerId !== e.pointerId) return; drag = null; if (edit.on && e.target === cv && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) { edit.aim(e); keys.clear(); edit.open(); } });
+addEventListener('pointerup', e => { if (drag?.pointerId !== e.pointerId) return; drag = null; if (edit.on && e.target === cv && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) { edit.aim(e); if (edit.open(keys.has('KeyE'))) keys.clear(); } });
 addEventListener('keydown', e => { if (edit.studio) { if (e.code === 'Escape') { e.stopImmediatePropagation(); edit.leave(); } return; } if (e.ctrlKey && e.code !== 'ControlLeft' || e.metaKey) return; if (e.code === 'Slash') { e.preventDefault(); keys.clear(); document.exitPointerLock?.(); q.focus(); return; } if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyE' && !bigOn && use()) return; if (e.code === 'KeyM') showBig(!bigOn); if (e.code === 'Escape' && bigOn) showBig(false); keys.add(e.code); });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 { const s = $('#stick'), k = s.firstElementChild; let id = null; const mv = e => { const r = s.getBoundingClientRect(); let x = (e.clientX - r.left - 60) / 45, y = (e.clientY - r.top - 60) / 45; const L = Math.max(1, Math.hypot(x, y)); stick.x = x / L; stick.y = y / L; k.style.transform = `translate(${stick.x * 40}px,${stick.y * 40}px)`; }; s.onpointerdown = e => { id = e.pointerId; s.setPointerCapture(id); mv(e); }; s.onpointermove = e => { if (e.pointerId === id) mv(e); }; s.onpointerup = s.onpointercancel = () => { id = null; stick.x = stick.y = 0; k.style.transform = ''; }; $('#fly').onclick = toggleFly; }
@@ -308,7 +308,7 @@ function frame(now) {
   bus.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z);
   const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4, sy = ground(sx, sz); sun.target.position.set(sx, sy, sz); sun.position.copy(SUN).multiplyScalar(350).add(sun.target.position);
   if (!P.busy) closeUp(); if (fr % 4 === 0) tick(1); if (fr % 3 === 0) drawMaps(); if (fr % 15 === 0 && !P.busy) { street(); history.replaceState(null, '', `#${P.x.toFixed(1)},${P.z.toFixed(1)},${P.yaw.toFixed(2)}`); }
-  if (fr % 4 === 0) { cam.updateMatrixWorld(); edit.tick(); }
+  if (fr % 4 === 0) { cam.updateMatrixWorld(); edit.tick(keys.has('KeyE')); }
   sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); gl.render(near, cam);
   requestAnimationFrame(frame);
 }

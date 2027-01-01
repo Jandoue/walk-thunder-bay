@@ -15,9 +15,9 @@ Further out you see `mid.bin` (40 m terrain) coloured by `air.jpg` (5 m picture)
 `far.bin` for the hills, the Sleeping Giant and Pie Island. `world.json` holds the search list and map labels, `map.png` the M map.
 
 ## Add a building
-Open `studio.html`, or press F in the city to fly: point at a house to see its JSON, click it to open it in the studio.
+Open `studio.html`, or press F in the city to fly: hold E and point at a house to see its JSON, click it (still holding E) to open it in the studio.
 
-While you fly, pointing at anything (tree, hydrant, sign, pole, bus stop, bus, street, house) shows its record and how we know it, guesses included (`public/inspect.js` finds it, `public/facts.js` words the card).
+While you fly, holding E and pointing at anything (tree, hydrant, sign, pole, bus stop, bus, street, house) shows its record and how we know it, guesses included (`public/inspect.js` finds it, `public/facts.js` words the card).
 
 1. Type the address. The house loads on a small cutout of its surroundings; drag to look around it.
 2. Press **Copy prompt** and give it to any AI that can see pictures, with your photo.
@@ -69,8 +69,8 @@ Area and chunk size are in `tools/area.py`.
 `shots.py` screenshots to `dbg/`.
 
 ## Layers on top of the generated city
-- **Streets** (`public/streets.js`): real cross-sections (crowned asphalt, 15 cm curb, 2.1 m grass boulevard, 1.6 m sidewalk; curb and wide walk downtown; gravel shoulder on rural roads), lowered at driveways and crosswalks. At intersections (`corners()`) sidewalks run on to the curb with a ramp, and stop signs move to the corner with a stop line. It also holds the **placement rules**: map data is only a guide, `place()` moves each tree, pole, hydrant and sign to the nearest spot a city would use, or drops it if that is inside a building. Driveways and most street lights are invented by rule.
-- **City data** (`tools/civic.py` -> `public/data/city/`, drawn by `public/civic.js`): City of Thunder Bay open data gathered in Jandoue/Thunder-Bay (`raw/civic/`): trees, hydrants, signs, poles, crosswalks, rails, bus stops, restaurants, heritage and trail names. `python3 tools/civic_now.py` first fetches the City's newest tree list (September 2026: trees cut since 2024 come off the map, new ones are added) and the current bus stops. Full records for the cards are in `public/data/city/info/`. Signs are from 2020. Hydrant colour and sign artwork are guesses. **Run it after every `tools/build.py`** (tree species are matched by position in the chunk file).
+- **Streets** (`public/streets.js`): real cross-sections (crowned asphalt, 15 cm curb, 2.1 m grass boulevard, 1.6 m sidewalk; curb and wide walk downtown; gravel shoulder on rural roads), lowered at driveways and crosswalks. At intersections (`corners()`) sidewalks run on to the curb with a ramp, and stop signs move to the corner with a stop line. It also holds the **placement rules**: map data is only a guide, `place()` moves each tree, pole, hydrant and sign to the nearest spot a city would use, or drops it if that is inside a building. Driveways are invented by rule.
+- **City data** (`tools/civic.py` -> `public/data/city/`, drawn by `public/civic.js`): City of Thunder Bay open data gathered in Jandoue/Thunder-Bay (`raw/civic/`): trees, hydrants, signs, poles, crosswalks, rails, bus stops, restaurants, heritage and trail names. `python3 tools/civic_now.py` first fetches the City's newest tree list (September 2026: trees cut since 2024 come off the map, new ones are added), its 13,438 street lights and the current bus stops. Full records for the cards are in `public/data/city/info/`. Signs are from 2020. Hydrant colour and sign artwork are guesses. **Run it after every `tools/build.py`** (tree species are matched by position in the chunk file).
 - **Buildings from photos** (`public/buildings/*.json`, one per building, format in `tools/EDITS.md`): the server picks up new files by itself; a broken file is skipped and reported. `node tools/buildings.js` checks them, also against the measured walls.
 - **Model viewer** (`public/studio.html`, `studio.js`, `prompt.js`, `check.js`): see above. `public/chunk.js` reads the city pieces for the city, the viewer and the checks.
 - **Landmarks** (`public/landmarks.js`, `public/landmarks.json` from `tools/elevators.py`): 18 grain elevators measured on the LiDAR, the Pagoda, and the Finnish Labour Temple with the Hoito as it stood before the December 2021 fire. Lettering, colours and window patterns come from looking at photos; no photo is used as a texture.
