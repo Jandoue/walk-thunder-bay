@@ -5,7 +5,9 @@ The look sits between realistic and cartoony: true places, heights and street ru
 
 **Want to add your house, shop or school? See [CONTRIBUTING.md](CONTRIBUTING.md).** One small file per building.
 
-Run: `node server.js` (Node 18+, nothing to install) and open http://localhost:8091/, or `docker compose up -d`. Files in `public/` are served live: edit, then reload the page (`server.js` changes need `docker restart thunder-bay-walk`).
+**Walk it: https://jandoue.github.io/walk-thunder-bay/** (GitHub Pages; `.github/workflows/pages.yml` publishes it again after every merge).
+
+Run your own copy: `node server.js` (Node 18+, nothing to install) and open http://localhost:8091/, or `docker compose up -d`. Files in `public/` are served live: edit, then reload the page (`server.js` changes need `docker restart thunder-bay-walk`).
 
 ## How it loads
 The city is cut into 800 m chunks (`public/data/c/<i>_<j>.bin.gz`). The page loads chunks within 1.5 km of you and drops them past 2 km.
@@ -15,11 +17,6 @@ Further out you see `mid.bin` (40 m terrain) coloured by `air.jpg` (5 m picture)
 ## Add a building
 Open `studio.html`, or press P in the city for edit mode: point at a house to see its JSON, click it to open it in the studio.
 
-### Connecting the Send to GitHub button
-1. Put the repository in `public/project.json`: `{ "repo": "owner/name", "branch": "main" }`.
-2. On GitHub, make a fine-grained token for that one repository with **Contents** and **Pull requests** set to read and write. Put it in `.env` as `GITHUB_TOKEN=...` and run `docker compose up -d`.
-
-The server (`tools/submit.js`) checks the model and opens the pull request in the name of the token's owner. It never merges. The token stays on the server; limits are 10 models an hour per visitor and 60 in total. On a host that only serves files, the button opens GitHub's own page with the file filled in instead.
 1. Type the address. The house loads on a small cutout of its surroundings; drag to look around it.
 2. Press **Copy prompt** and give it to any AI that can see pictures, with your photo.
 3. Paste the JSON it answers. Your model takes the place of the house at once, and problems are listed in plain words.
@@ -27,7 +24,13 @@ The server (`tools/submit.js`) checks the model and opens the pull request in th
 The model covers the whole plot: house, driveway, fences, trees, hedges, gardens, hydrants and poles. The prompt starts from what open data says is there, and your JSON overrides it.
 Drag a tree or fire hydrant in the viewer to fine-tune it; the JSON follows.
 
-Looks right? Save it in `public/buildings/` under the name the viewer shows, and push it.
+Looks right? Press **Send to GitHub**.
+
+### Connecting the Send to GitHub button
+1. Put the repository in `public/project.json`: `{ "repo": "owner/name", "branch": "main" }`.
+2. On GitHub, make a fine-grained token for that one repository with **Contents** and **Pull requests** set to read and write. Put it in `.env` as `GITHUB_TOKEN=...` and run `docker compose up -d`.
+
+The server (`tools/submit.js`) checks the model and opens the pull request in the name of the token's owner. It never merges. The token stays on the server; limits are 10 models an hour per visitor and 60 in total. On a host that only serves files, the button opens GitHub's own page with the file filled in instead.
 Everything runs in your browser. Semi-detached houses, two buildings on the map, load as one.
 Maintainers: `"repo": "owner/name"` in `public/project.json` makes the viewer link to the right place on GitHub.
 

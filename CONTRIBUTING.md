@@ -3,10 +3,10 @@
 Every building is one small text file in `public/buildings/`. Nothing has to be rebuilt: save the file, reload the page, and it stands in the city.
 
 ## With your own AI (no code)
-1. Open the model viewer: `studio.html`, and type the address. Or press **P** in the city (edit mode) and click the house: the viewer opens over the city, Esc goes back.
+1. Open [the city](https://jandoue.github.io/walk-thunder-bay/), press **P** (edit mode) and click the house: the viewer opens, Esc goes back. Or open [the viewer](https://jandoue.github.io/walk-thunder-bay/studio.html) and type the address. Nothing to download.
 2. Press **Copy prompt** and paste it into any AI that can see pictures, with your photo.
 3. Paste the JSON it answers. Drag to look at it from all sides. If something is wrong, tell your AI and paste again.
-4. Press **Send to GitHub**. It opens a pull request with your file; somebody looks at it before it goes into the city. No GitHub account needed.
+4. Press **Send to GitHub**. GitHub opens with your file filled in (your JSON is also copied, in case it is not). Press **Propose**, then **Create pull request**. You need a free GitHub account; GitHub makes the copy and the branch for you. Somebody looks at it before it goes into the city, and once it is merged it shows up on the site by itself.
 
 No AI at hand? Open an issue with the **Add or fix a building** form.
 
