@@ -5,6 +5,7 @@ import { prepare, draw } from './edits.js';
 import { fetchPiece, node as hN, bare as gC } from './chunk.js';
 import { plots } from './plot.js';
 import { editMode } from './editmode.js';
+import { queue } from './pending.js';
 import { search, unpack } from './places.js';
 import { wallGeo, roofGeo, roofCol } from './shapes.js';
 import { plan, lift, sunk, streetGeo } from './streets.js';
@@ -310,6 +311,7 @@ function frame(now) {
 }
 window.walk = { edit, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
 const toggleEdit = () => { if (room || busy || edit.studio) return; const v = !edit.on; if (v) { begin(); document.exitPointerLock?.(); } drag = null; edit.set(v); if (!v) lock(); }; $('#add').onclick = toggleEdit;
+const due = await queue({ enter: to => { keys.clear(); drag = null; edit.enter(to); }, free: () => document.exitPointerLock?.() }); addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && e.code === 'KeyR' && !edit.studio && e.target.tagName !== 'INPUT' && !room && !busy) due.toggle(); });
 addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && (e.code === 'KeyP' || e.code === 'Escape' && edit.on)) toggleEdit(); });
 const spot = location.hash.slice(1).split(',').map(Number), pagoda = W.places.find(p => /pagoda/i.test(p[0]));
 if (spot.length === 3 && spot.every(Number.isFinite)) { await teleport(spot[0], spot[1]); P.yaw = spot[2]; } else if (pagoda) await teleport(pagoda[2], pagoda[3], pagoda[4], pagoda[5]); else await teleport(0, 0);

@@ -24,4 +24,4 @@ export function editMode({ cam, scene, canvas, places, edits, chunkAt, around, b
   const aim = e => { mouse.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); seen = true; };
   canvas.addEventListener('pointerleave', () => { seen = false; if (on) show(null); }); canvas.addEventListener('wheel', e => { if (on && now) box.querySelector('pre').scrollTop += e.deltaY; }, { passive: true });
   return { get on() { return on; }, get house() { return now; }, aim, set(v) { on = v; seen = false; document.body.classList.toggle('editing', v); show(null); canvas.style.cursor = v ? 'grab' : ''; }, tick() { if (on && seen) show(find()); },
-    open() { const h = find(); show(h); if (h) enter(h.at); return !!h; }, get studio() { return open; }, leave }; }
+    open() { const h = find(); show(h); if (h) enter(h.at); return !!h; }, get studio() { return open; }, enter, leave }; }

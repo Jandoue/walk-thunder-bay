@@ -26,6 +26,9 @@ Drag a tree or fire hydrant in the viewer to fine-tune it; the JSON follows.
 
 Looks right? Press **Send to GitHub**.
 
+### Reviewing what people send
+In the city, **Pending** (R) lists the open pull requests (`public/pending.js`). Click one: the studio shows the house as it is now next to the proposed one, and lists problems: a failed check, other files changed, or a source that mentions Street View. **Merge on GitHub** opens the pull request. Anyone can look; only the project's owners can merge.
+
 ### Connecting the Send to GitHub button
 1. Put the repository in `public/project.json`: `{ "repo": "owner/name", "branch": "main" }`.
 2. On GitHub, make a fine-grained token for that one repository with **Contents** and **Pull requests** set to read and write. Put it in `.env` as `GITHUB_TOKEN=...` and run `docker compose up -d`.
