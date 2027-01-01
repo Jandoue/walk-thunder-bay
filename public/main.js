@@ -267,9 +267,9 @@ q.oninput = find; q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter
 // ---------- input ----------
 const cv = $('#c'), touch = matchMedia('(pointer:coarse)').matches; if (touch) document.body.classList.add('touch');
 const edit = editMode({ cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
-const lock = () => { if (!touch && !edit.on) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } }, begin = () => { $('#start').style.display = 'none'; lock(); };
+const lock = () => { if (!touch && !edit.on) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } }, begin = lock;
 const look = (dx, dy, k) => { P.yaw -= dx * k; P.pitch = Math.max(-1.5, Math.min(1.5, P.pitch - dy * k)); };
-go.onclick = begin; let drag = null, down = null;
+let drag = null, down = null;
 cv.onpointerdown = e => { q.blur(); if (edit.on) { drag = e; down = [e.clientX, e.clientY]; edit.aim(e); return; } if (touch) { drag = e; return; } document.pointerLockElement ? use() : (drag = e, lock()); };
 addEventListener('pointermove', e => { if (edit.on && e.target === cv) edit.aim(e); if (document.pointerLockElement === cv) look(e.movementX, e.movementY, .0022 * cam.fov / 68); else if (drag && e.pointerId === drag.pointerId) { look(e.clientX - drag.clientX, e.clientY - drag.clientY, .005); drag = e; } });
 addEventListener('pointerup', e => { if (drag?.pointerId !== e.pointerId) return; drag = null; if (edit.on && e.target === cv && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) { edit.aim(e); keys.clear(); edit.open(); } });
@@ -315,4 +315,4 @@ const due = await queue({ enter: to => { keys.clear(); drag = null; edit.enter(t
 addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && (e.code === 'KeyP' || e.code === 'Escape' && edit.on)) toggleEdit(); });
 const spot = location.hash.slice(1).split(',').map(Number), pagoda = W.places.find(p => /pagoda/i.test(p[0]));
 if (spot.length === 3 && spot.every(Number.isFinite)) { await teleport(spot[0], spot[1]); P.yaw = spot[2]; } else if (pagoda) await teleport(pagoda[2], pagoda[3], pagoda[4], pagoda[5]); else await teleport(0, 0);
-tick(8); requestAnimationFrame(t => { last = t; frame(t); go.disabled = false; go.textContent = 'Start walking'; go.focus(); });
+tick(8); requestAnimationFrame(t => { last = t; frame(t); $('#start').style.display = 'none'; });

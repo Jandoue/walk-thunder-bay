@@ -34,7 +34,7 @@ class B:
         while time.time()-t<80:
             time.sleep(.5)
             try:
-                if s.js('!!window.walk&&!document.querySelector("#go").disabled'): break
+                if s.js('!!window.walk&&getComputedStyle(document.querySelector("#start")).display=="none"'): break
             except Exception: pass
         return round(time.time()-t,1)
     def close(s):

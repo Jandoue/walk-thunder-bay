@@ -18,7 +18,6 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #src{position:fixed;left:16px;bottom:10px;max-width:calc(100vw - 250px);font-size:11px;color:#fff;text-shadow:0 1px 2px #000}#src a{color:inherit}
 #start{inset:0;border-radius:0;background:#16242bb0;display:flex;align-items:center;justify-content:center;text-align:center}
 #start h1{font-size:clamp(30px,5vw,52px);margin:0 0 4px;letter-spacing:-.02em}#start p{margin:0 0 20px;color:#d7dfe0}
-#go{font:600 17px system-ui;padding:12px 26px;border:0;border-radius:6px;background:#e8a33d;color:#16242b;cursor:pointer}#go:disabled{background:#5d6f76;color:#dfe5e6;cursor:default}
 #stick{display:none;left:22px;bottom:60px;width:120px;height:120px;border-radius:50%;padding:0}#stick i{position:absolute;left:40px;top:40px;width:40px;height:40px;border-radius:50%;background:#f4f1eacc}
 .touch #stick{display:block}.touch #help{display:none}.touch #mini{width:120px;height:120px}
 #fly{display:none;right:150px;bottom:16px;font:inherit;color:inherit;border:0}.touch #fly{display:block}
@@ -32,7 +31,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 <canvas id="c" tabindex="-1" style="outline:0"></canvas>
 <div class="p" id="street">Thunder Bay</div>
 <div class="p" id="find"><input id="q" placeholder="Go to an address, corner or place ( / )" autocomplete="off" aria-label="Go to"><div id="res"></div></div>
-<div class="p" id="help"><b>WASD</b> walk &nbsp;<b>Shift</b> run &nbsp;<b>Space</b> jump &nbsp;<b>F</b> fly &nbsp;<b>Z</b> zoom &nbsp;<b>P</b> edit &nbsp;<b>M</b> map &nbsp;<b>/</b> go to &nbsp;<b>Esc</b> free the mouse</div>
+<div class="p" id="help"><b>Click</b> look around &nbsp;<b>WASD</b> walk &nbsp;<b>Shift</b> run &nbsp;<b>Space</b> jump &nbsp;<b>F</b> fly &nbsp;<b>Z</b> zoom &nbsp;<b>P</b> edit &nbsp;<b>M</b> map &nbsp;<b>/</b> go to &nbsp;<b>Esc</b> free the mouse</div>
 <div class="p" id="mini"><canvas width="400" height="400"></canvas></div>
 <div class="p" id="stick"><i></i></div><button class="p" id="fly">Fly</button>
 <div class="p" id="big"><canvas></canvas><div><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="shut" aria-label="Close map">×</button></div><p>Click to go there. Drag to move, scroll to zoom.</p></div>
@@ -43,6 +42,6 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 <div id="fade"></div><button class="p" id="use"></button>
 <div class="p" id="wait" role="status">Loading this part of the city…</div>
 <div id="src">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Elevation: Natural Resources Canada, <a href="https://open.canada.ca/en/open-government-licence-canada" target="_blank" rel="noopener">Open Government Licence – Canada</a>. Contains information licensed under the <a href="https://media-004-ca.cdn.govstack.com/thunderbay-002-ca/media/inmjquon/city-of-thunder-bay-open-data-licence.pdf" target="_blank" rel="noopener">Open Data Licence – The Corporation of the City of Thunder Bay</a>. Trees, signs, hydrants, rails, transit: <a href="https://opendata.thunderbay.ca" target="_blank" rel="noopener">City of Thunder Bay Open Data</a>.<span id="menu" hidden> Restaurants: <a href="https://justthemenu.ca" target="_blank" rel="noopener">Justthemenu.ca</a></span></div>
-<div class="p" id="start"><div><h1>Walk Thunder Bay</h1><p>The whole city, Current River to Westfort</p><button id="go" disabled>Loading the city…</button></div></div>
+<div class="p" id="start"><div><h1>Walk Thunder Bay</h1><p>The whole city, Current River to Westfort</p><p id="go" role="status">Loading the city…</p></div></div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 <script type="module" src="main.js"></script></body></html>

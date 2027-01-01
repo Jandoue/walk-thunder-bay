@@ -6,7 +6,7 @@ ok=lambda n,c,x='':print('PASS' if c else 'FAIL',n,x)
 P=lambda:json.loads(b.js('JSON.stringify(walk.P)'))
 try:
     b.open(URL);b.js('window.__noAdapt=1');b.c('Input.dispatchMouseEvent',type='mousePressed',x=480,y=315,button='left',clickCount=1);b.c('Input.dispatchMouseEvent',type='mouseReleased',x=480,y=315,button='left',clickCount=1);time.sleep(.3)
-    ok('start button',b.js('getComputedStyle(document.querySelector("#start")).display')=='none')
+    ok('opens by itself',b.js('getComputedStyle(document.querySelector("#start")).display')=='none')
     ok('mouse locked',b.js('!!document.pointerLockElement'))
     b.js("(async()=>{const c=[...walk.chunks.values()].filter(c=>c.ready),r=c.flatMap(c=>c.d.roads).filter(r=>r.m&&r.n&&r.k=='residential'&&Math.hypot(r.p[2]-r.p[0],r.p[3]-r.p[1])>80)[0];await walk.teleport(r.p[0],r.p[1],r.p[2],r.p[3])})()")
     a=P();b.key('KeyW');time.sleep(3);c=P();b.key('ShiftLeft');time.sleep(2);b.key('KeyW',False);b.key('ShiftLeft',False);d=P()
