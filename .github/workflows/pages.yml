@@ -3,6 +3,7 @@ name: publish
 on:
   push: { branches: [main] }
   workflow_dispatch:
+  schedule: [{ cron: '20 9 * * 1' }]   # Mondays: a new bus timetable
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: false }
 jobs:
@@ -14,6 +15,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: node tools/buildings.js --pack
+      - run: node tools/buses.js || echo '::warning::The bus timetable could not be renewed; the one in the repository is used.'
       - uses: actions/upload-pages-artifact@v5
         with: { path: public }
       - id: deploy

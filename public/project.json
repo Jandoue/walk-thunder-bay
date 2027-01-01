@@ -1,1 +1,2 @@
-{ "repo": "Jandoue/walk-thunder-bay", "branch": "main" }
+{ "repo": "Jandoue/walk-thunder-bay", "branch": "main",
+  "buses": "https://jandoue.github.io/Thunder-Bay/data/buses/buses_live.json" }

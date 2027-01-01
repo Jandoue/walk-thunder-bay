@@ -6,6 +6,7 @@ import { fetchPiece, node as hN, bare as gC } from './chunk.js';
 import { plots } from './plot.js';
 import { editMode } from './editmode.js';
 import { queue } from './pending.js';
+import { buses } from './buses.js';
 import { search, unpack } from './places.js';
 import { wallGeo, roofGeo, roofCol } from './shapes.js';
 import { plan, lift, sunk, streetGeo } from './streets.js';
@@ -225,6 +226,7 @@ function tick(n) {
   const todo = []; for (const c of chunks.values()) if (c.ready) for (const t of c.tiles) { detail(t); if (t.wet) continue; const p = wantPx(t); if (p === t.px) continue; if (p < t.px && dist(t) < { 2048: 200, 1024: 480, 256: 980 }[t.px]) continue; todo.push([dist(t), t, p]); }
   todo.sort((a, b) => a[0] - b[0]); for (const [, t, p] of todo.slice(0, n)) { const o = t.mesh.material.map; t.px = p; t.mesh.material.map = tex(t, p); o.dispose(); }
 }
+const bus = buses({ scene: near, table: 'data/city/buses.json', feed: (await fetch('project.json').then(r => r.json()).catch(() => ({}))).buses, height: (x, z, y) => surface(x, z, y) });
 // ---------- maps and street name ----------
 const mini = $('#mini canvas').getContext('2d'), bigC = $('#big canvas'), big = bigC.getContext('2d'), view = { x: 0, z: 0, s: .05 }; let bigOn = false, bigDirty = false;
 const arrow = (g, x, y, s) => { g.save(); g.translate(x, y); g.rotate(-P.yaw); g.beginPath(); g.moveTo(0, -s); g.lineTo(s * .7, s * .8); g.lineTo(0, s * .4); g.lineTo(-s * .7, s * .8); g.closePath(); g.fillStyle = '#d23c1e'; g.strokeStyle = '#fff'; g.lineWidth = s * .2; g.stroke(); g.fill(); g.restore(); };
@@ -232,7 +234,7 @@ const ppm = mapI.width / (W.x1 - W.x0), close = new Map(), blit = (g, x, z, s, w
 function drawMini() {
   const r = P.fly ? 450 : 170, s = 200 / r; mini.fillStyle = '#3f687e'; mini.fillRect(0, 0, 400, 400); blit(mini, P.x, P.z, s, 400, 400); let made = 0;
   for (const k of near2(P.x, P.z, r)) { const c = chunks.get(k); if (!c || !c.solid) continue; if (!close.has(k)) { if (made++) continue; close.set(k, paintMap(c.d, c.ter, TN, c.x0, c.z0, C, W.lake, 1000)); } mini.drawImage(close.get(k), 200 + (c.x0 - P.x) * s, 200 + (c.z0 - P.z) * s, C * s, C * s); }
-  for (const k of close.keys()) if (!chunks.has(k) || close.size > 9 && rectD(chunks.get(k), P.x, P.z) > 600) close.delete(k); arrow(mini, 200, 200, 15);
+  for (const k of close.keys()) if (!chunks.has(k) || close.size > 9 && rectD(chunks.get(k), P.x, P.z) > 600) close.delete(k); bus.dots(mini, x => 200 + (x - P.x) * s, z => 200 + (z - P.z) * s, 400, 400, 17); arrow(mini, 200, 200, 15);
 }
 function drawBig() {
   const w = bigC.width, h = bigC.height, s = view.s, X = x => (x - view.x) * s + w / 2, Z = z => (z - view.z) * s + h / 2, q = devicePixelRatio > 1 ? 1.6 : 1; big.fillStyle = '#3f687e'; big.fillRect(0, 0, w, h); big.imageSmoothingQuality = 'high'; blit(big, view.x, view.z, s, w, h);
@@ -240,9 +242,9 @@ function drawBig() {
   const label = (t, x, z, a, px, wt) => { if (x < 0 || z < 0 || x > w || z > h) return; big.font = `${wt} ${px * q}px system-ui`; const m = big.measureText(t).width / 2 + 4, e = Math.abs(Math.cos(a)) * m + 8, f = Math.abs(Math.sin(a)) * m + 8 * q; if (used.some(u => Math.abs(u[0] - x) < u[2] + e && Math.abs(u[1] - z) < u[3] + f)) return; used.push([x, z, e, f]); n++; big.save(); big.translate(x, z); big.rotate(a); big.lineWidth = 4 * q; big.strokeText(t, 0, 0); big.fillText(t, 0, 0); big.restore(); };
   for (const [t, x, z] of W.labels) label(t, X(x), Z(z), 0, 16, 700);
   for (const [t, x, z, a, m] of W.streets) { if (n > 160) break; if (!m && s < .22 || s < .05) continue; let r = a; if (Math.abs(r) > Math.PI / 2) r += Math.PI; label(t, X(x), Z(z), r, 12, 500); }
-  arrow(big, X(P.x), Z(P.z), 13 * q); bigDirty = false;
+  bus.dots(big, X, Z, w, h, 11 * q); arrow(big, X(P.x), Z(P.z), 13 * q); bigDirty = false;
 }
-const drawMaps = () => { if (bigOn) { if (bigDirty) drawBig(); } else drawMini(); };
+const drawMaps = () => { if (bigOn) { if (bigDirty || bus.size && fr % 30 === 0) drawBig(); } else drawMini(); };
 const nearest = () => { let b = 'Thunder Bay', d = 1800; for (const [n, x, z, k] of W.labels) { const e = Math.hypot(P.x - x, P.z - z); if (k !== 'city' && e < d) { d = e; b = n; } } return b; };
 function street() { let a = [1e9], b = [1e9]; for (const c of around(P.x, P.z)) for (const r of c.d.roads) { if (!r.m || !r.n) continue; const D = distTo(r.p, P.x, P.z); if (D < a[0]) { if (a[1] !== r.n) b = a; a = [D, r.n]; } else if (r.n !== a[1] && D < b[0]) b = [D, r.n]; }
   const el = $('#street'), dir = ['North', 'Northwest', 'West', 'Southwest', 'South', 'Southeast', 'East', 'Northeast'][Math.round(((P.yaw % 6.2832 + 6.2832) % 6.2832) / .7854) % 8]; el.textContent = a[0] < 60 ? a[1] : nearest(); const s = document.createElement('small'); s.textContent = (a[0] < 60 && b[0] < 110 ? 'near ' + b[1] + ', ' : '') + 'facing ' + dir.toLowerCase(); el.append(s); }
@@ -303,13 +305,14 @@ function frame(now) {
   if (room) { cam.position.set(room.x, 1.65, room.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); cam.near = .05; cam.far = 60; cam.updateProjectionMatrix(); gl.info.reset(); gl.clear(); gl.render(room.scene, cam); if (bigOn && fr % 3 === 0) drawMaps(); requestAnimationFrame(frame); return; }
   if (fr % 10 === 0 && !P.busy) stream(P.x, P.z); if (!P.busy) work(5, P.x, P.z);
   cam.position.set(P.x, P.y + EYE, P.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); CLOCK.value = now / 1000 % 3600;
+  bus.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z);
   const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4, sy = ground(sx, sz); sun.target.position.set(sx, sy, sz); sun.position.copy(SUN).multiplyScalar(350).add(sun.target.position);
   if (!P.busy) closeUp(); if (fr % 4 === 0) tick(1); if (fr % 3 === 0) drawMaps(); if (fr % 15 === 0 && !P.busy) { street(); history.replaceState(null, '', `#${P.x.toFixed(1)},${P.z.toFixed(1)},${P.yaw.toFixed(2)}`); }
   if (fr % 4 === 0) { cam.updateMatrixWorld(); edit.tick(); }
   sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); gl.render(near, cam);
   requestAnimationFrame(frame);
 }
-window.walk = { edit, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
+window.walk = { edit, bus, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
 const toggleEdit = () => { if (room || busy || edit.studio) return; const v = !edit.on; if (v) { begin(); document.exitPointerLock?.(); } drag = null; edit.set(v); if (!v) lock(); }; $('#add').onclick = toggleEdit;
 const due = await queue({ enter: to => { keys.clear(); drag = null; edit.enter(to); }, free: () => document.exitPointerLock?.() }); addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && e.code === 'KeyR' && !edit.studio && e.target.tagName !== 'INPUT' && !room && !busy) due.toggle(); });
 addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && (e.code === 'KeyP' || e.code === 'Escape' && edit.on)) toggleEdit(); });
