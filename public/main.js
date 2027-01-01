@@ -226,7 +226,7 @@ function tick(n) {
   const todo = []; for (const c of chunks.values()) if (c.ready) for (const t of c.tiles) { detail(t); if (t.wet) continue; const p = wantPx(t); if (p === t.px) continue; if (p < t.px && dist(t) < { 2048: 200, 1024: 480, 256: 980 }[t.px]) continue; todo.push([dist(t), t, p]); }
   todo.sort((a, b) => a[0] - b[0]); for (const [, t, p] of todo.slice(0, n)) { const o = t.mesh.material.map; t.px = p; t.mesh.material.map = tex(t, p); o.dispose(); }
 }
-const bus = buses({ scene: near, table: 'data/city/buses.json', feed: (await fetch('project.json').then(r => r.json()).catch(() => ({}))).buses, height: (x, z, y) => surface(x, z, y) });
+const bus = buses({ scene: near, table: 'data/city/buses.json', feeds: (await fetch('project.json').then(r => r.json()).catch(() => ({}))).buses, height: (x, z, y) => surface(x, z, y) });
 // ---------- maps and street name ----------
 const mini = $('#mini canvas').getContext('2d'), bigC = $('#big canvas'), big = bigC.getContext('2d'), view = { x: 0, z: 0, s: .05 }; let bigOn = false, bigDirty = false;
 const arrow = (g, x, y, s) => { g.save(); g.translate(x, y); g.rotate(-P.yaw); g.beginPath(); g.moveTo(0, -s); g.lineTo(s * .7, s * .8); g.lineTo(0, s * .4); g.lineTo(-s * .7, s * .8); g.closePath(); g.fillStyle = '#d23c1e'; g.strokeStyle = '#fff'; g.lineWidth = s * .2; g.stroke(); g.fill(); g.restore(); };

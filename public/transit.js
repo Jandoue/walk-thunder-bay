@@ -3,12 +3,7 @@ export const ZONE = 'America/Toronto', DAY = 86400; // Thunder Bay runs on Easte
 const LAT0 = 48.436 * Math.PI / 180, LON0 = -89.2175 * Math.PI / 180, A = 6378137, F = 1 / 298.257222101, E2 = F * (2 - F), arc = p => A * ((1 - E2 / 4 - 3 * E2 ** 2 / 64 - 5 * E2 ** 3 / 256) * p - (3 * E2 / 8 + 3 * E2 ** 2 / 32 + 45 * E2 ** 3 / 1024) * Math.sin(2 * p) + (15 * E2 ** 2 / 256 + 45 * E2 ** 3 / 1024) * Math.sin(4 * p) - 35 * E2 ** 3 / 3072 * Math.sin(6 * p)), ARC0 = arc(LAT0);
 export function toXZ(lat, lon) { // the map's own projection (tools/area.py), z runs south
   const p = lat * Math.PI / 180, s = Math.sin(p), c = Math.cos(p), t = Math.tan(p) ** 2, e = E2 / (1 - E2) * c * c, N = A / Math.sqrt(1 - E2 * s * s), a = (lon * Math.PI / 180 - LON0) * c; return [N * (a + (1 - t + e) * a ** 3 / 6), -(arc(p) - ARC0 + N * Math.tan(p) * (a * a / 2 + (5 - t + 9 * e + 4 * e * e) * a ** 4 / 24))]; }
-// ---------- the live feed (GTFS-Realtime, a protobuf file) ----------
-function fields(b) { const o = {}; let i = 0; const num = () => { let r = 0, m = 1, x; do { if (i >= b.length) throw new Error('cut off'); x = b[i++]; r += (x & 127) * m; m *= 128; } while (x & 128); return r; }, dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-  while (i < b.length) { const k = num(), f = Math.floor(k / 8), w = k & 7; let x; if (w === 0) x = num(); else if (w === 2) { const n = num(); x = b.subarray(i, i += n); } else if (w === 5) { x = dv.getFloat32(i, true); i += 4; } else if (w === 1) { x = dv.getFloat64(i, true); i += 8; } else throw new Error('unknown field'); (o[f] ??= []).push(x); } return o; }
-export function decode(b) { const text = x => x ? new TextDecoder().decode(x[0]) : '', sub = (o, f) => o?.[f] ? fields(o[f][0]) : {}, top = fields(b), buses = [];
-  for (const e of top[2] || []) { const v = sub(fields(e), 4), t = sub(v, 1), p = sub(v, 2), route = text(t[5]), lat = p[1]?.[0], lon = p[2]?.[0], speed = p[5]?.[0] || 0; if (!route || !lat || !lon) continue; const u = sub(v, 8); buses.push({ id: text(u[1]) || text(u[2]) || text(fields(e)[1]), trip: text(t[1]), route, lat, lon, heading_deg: speed >= 2 ? p[3]?.[0] ?? null : null, speed_ms: speed, status: ['incoming', 'stopped', 'in_transit'][v[4]?.[0] ?? 2], stop_id: text(v[7]), at: v[5]?.[0] }); }
-  return { feed_timestamp: sub(top, 1)[3]?.[0], buses }; }
+export { decode } from './feed.js';
 // ---------- the timetable (public/data/city/buses.json, made by tools/buses.js) ----------
 export function timetable(o) {
   const paths = o.patterns.map(q => { const n = q.p.length / 2, at = new Float64Array(n); for (let i = 1; i < n; i++) at[i] = at[i - 1] + Math.hypot(q.p[i * 2] - q.p[i * 2 - 2], q.p[i * 2 + 1] - q.p[i * 2 - 1]); return { ...q, at, len: at[n - 1] }; });
