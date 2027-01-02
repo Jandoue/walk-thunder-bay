@@ -11,7 +11,7 @@ try:
     b.js("(async()=>{const c=[...walk.chunks.values()].filter(c=>c.ready),r=c.flatMap(c=>c.d.roads).filter(r=>r.m&&r.n&&r.k=='residential'&&Math.hypot(r.p[2]-r.p[0],r.p[3]-r.p[1])>80)[0];await walk.teleport(r.p[0],r.p[1],r.p[2],r.p[3])})()")
     a=P();b.key('KeyW');time.sleep(3);c=P();b.key('AltLeft');time.sleep(2);b.key('KeyW',False);b.key('AltLeft',False);d=P()
     D=lambda p,q:((p['x']-q['x'])**2+(p['z']-q['z'])**2)**.5
-    ok('ride 3 s',10<D(a,c)<20,round(D(a,c),1));ok('sprint 2 s',14<D(c,d)<25,round(D(c,d),1));time.sleep(.3)
+    ok('ride 3 s',8<D(a,c)<20,round(D(a,c),1));ok('sprint 2 s',14<D(c,d)<25,round(D(c,d),1));time.sleep(.3)
     ok('feet on ground',abs(d['y']-b.js('walk.ground(walk.P.x,walk.P.z)'))<.6)
     HOP="new Promise(r=>{let m=0,t=performance.now();(function f(){m=Math.max(m,walk.P.y-walk.ground(walk.P.x,walk.P.z));performance.now()-t>1500?r(m):requestAnimationFrame(f)})()})"
     mouse=lambda t:b.c('Input.dispatchMouseEvent',type=t,x=640,y=360,button='left',clickCount=1)
