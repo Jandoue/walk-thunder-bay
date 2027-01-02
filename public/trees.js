@@ -1,5 +1,6 @@
 // Trees built from a trunk, limbs and twigs of scanned leaves. Authored in metres for a 10 m tree, then scaled to height 1 / crown radius 1 and placed per tree.
 import * as T from 'three';
+import { DAY } from './materials.js';
 export const PLAYER = { value: new T.Vector3(0, 0, -1) }; // x, z and radius inside which trees are drawn from the detailed shapes
 const H = 10, R = 3.8, V = (x, y, z) => new T.Vector3(x, y, z);
 function rng(s) { return () => (s = s * 16807 % 2147483647) / 2147483647; }
@@ -46,13 +47,13 @@ export function leafMaterial(clock, sun, plain, shape) {
   const [r, g, b, white = 0] = BARK[shape] || [.52, .44, .36];
   const m = new T.MeshLambertMaterial({ map: img, alphaTest: .42, side: T.DoubleSide, vertexColors: true }); m.userData.keep = true;
   m.onBeforeCompile = s => {
-    s.uniforms.bark = { value: new T.Vector4(r, g, b, white) }; s.uniforms.t = clock; s.uniforms.near0 = PLAYER; s.uniforms.sunW = { value: sun };
+    s.uniforms.bark = { value: new T.Vector4(r, g, b, white) }; s.uniforms.t = clock; s.uniforms.near0 = PLAYER; s.uniforms.sunW = { value: sun }; s.uniforms.direct = DAY.direct;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float t; uniform vec3 near0; varying vec3 vT;').replace('#include <begin_vertex>', `#include <begin_vertex>
  vT=vec3(position.y*instanceMatrix[1].y,uv.x,fract(instanceMatrix[3].x*.37+instanceMatrix[3].z*.71)); vec3 root=instanceMatrix[3].xyz; float sway=position.y*position.y*.018; transformed.x+=sway*sin(t*1.1+root.x*.3+position.y*3.); transformed.z+=sway*sin(t*.9+root.z*.3+position.x*3.);${plain ? '\n if(distance(root.xz,near0.xy)<near0.z) transformed*=0.;' : ''}`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 sunW; uniform vec4 bark; varying vec3 vT; float h2(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}').replace('#include <map_fragment>', `vec4 lf=texture2D(map,vMapUv); bool wood=vMapUv.x>.5&&vMapUv.y<.5; if(!wood) lf.a*=1.+max(0.,log2(max(fwidth(vMapUv.x),fwidth(vMapUv.y))*1024.))*.28; diffuseColor*=lf;`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 sunW; uniform float direct; uniform vec4 bark; varying vec3 vT; float h2(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}').replace('#include <map_fragment>', `vec4 lf=texture2D(map,vMapUv); bool wood=vMapUv.x>.5&&vMapUv.y<.5; if(!wood) lf.a*=1.+max(0.,log2(max(fwidth(vMapUv.x),fwidth(vMapUv.y))*1024.))*.28; diffuseColor*=lf;`)
       .replace('#include <color_fragment>', 'if(wood){ diffuseColor.rgb*=bark.rgb; if(bark.w>.5){ float l=dot(lf.rgb,vec3(.33)); vec2 q=vec2(floor(vT.x*13.),floor(vT.y*34.+vT.z*7.)); float f=fract(vT.x*13.); float mark=step(.80,h2(q))*smoothstep(.0,.2,f)*smoothstep(.75,.5,f); diffuseColor.rgb=mix(vec3(.80,.78,.72)*(.72+.5*l),vec3(.06,.055,.05),mark*.9); } } else diffuseColor.rgb*=vColor.rgb;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nvec3 fn=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition))); if(!wood&&abs(dot(fn,normalize(vViewPosition)))<.14)discard; normal=normalize(vNormal);')
-      .replace('#include <opaque_fragment>', 'if(!wood){vec3 sv=normalize((viewMatrix*vec4(sunW,0.)).xyz); outgoingLight+=diffuseColor.rgb*vec3(1.1,1.15,.5)*.5*pow(max(0.,dot(-normalize(vViewPosition),sv)),3.);}\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'if(!wood){vec3 sv=normalize((viewMatrix*vec4(sunW,0.)).xyz); outgoingLight+=diffuseColor.rgb*vec3(1.1,1.15,.5)*.5*direct*pow(max(0.,dot(-normalize(vViewPosition),sv)),3.);}\n#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => 'leaf' + !!plain; return m;
 }

@@ -1,15 +1,15 @@
 // Buildings modelled by hand from photos (edits.json), drawn instead of the generated ones. Format: see tools/EDITS.md
 import * as T from 'three';
-import { WALLS } from './materials.js';
+import { WALLS, DAY } from './materials.js';
 import { footAt, whole } from './chunk.js';
 import { drawPlot, solid } from './plot.js';
 export const TEX = { plain: 0, brick: 1, siding: 2, shingle: 3, metal: 4, glass: 5, block: 6, boards: 7, concrete: 8 };
 export const mat = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .9 });
 mat.onBeforeCompile = s => {
-  s.uniforms.wc = WALLS.c; s.uniforms.wn = WALLS.n;
+  s.uniforms.wc = WALLS.c; s.uniforms.wn = WALLS.n; s.uniforms.dark = DAY.dark; s.uniforms.homes = DAY.homes;
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aT; varying vec2 vT; flat varying float vK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvT=aT.xy; vK=aT.z;');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-uniform mediump sampler2DArray wc,wn; vec2 bump; varying vec2 vT; flat varying float vK; float eh(vec2 p){p=mod(p,1021.);return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'if(vK>4.5&&vK<5.5) totalEmissiveRadiance+=dark*vec3(1.,.68,.34)*.5*step(eh(floor(vT*.45)+3.),homes*1.25);').replace('#include <common>', `#include <common>
+uniform float dark,homes; uniform mediump sampler2DArray wc,wn; vec2 bump; varying vec2 vT; flat varying float vK; float eh(vec2 p){p=mod(p,1021.);return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float en(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(eh(i),eh(i+vec2(1,0)),f.x),mix(eh(i+vec2(0,1)),eh(i+vec2(1,1)),f.x),f.y);}`).replace('#include <color_fragment>', `#include <color_fragment>
  bump=vec2(0.); { float k=floor(vK+.5), ly=k==1.?0.:k==2.?1.:k==3.?5.:k==4.?3.:k==6.?4.:k==8.?2.:-1., fx=fwidth(vT.x)+fwidth(vT.y); vec3 c=diffuseColor.rgb;
  if(k==1.||k==6.||k==3.){ vec2 z=k==1.?vec2(.23,.08):k==6.?vec2(.4,.2):vec2(.3,.14); float row=floor(vT.y/z.y),o=vT.x/z.x+.5*mod(row,2.); vec2 b=vec2(fract(o),fract(vT.y/z.y)); float q=clamp(1.-fx*.9/z.y,0.,1.); }
