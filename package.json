@@ -1,1 +1,1 @@
-{"name":"thunder-bay-walk","private":true,"type":"module","scripts":{"start":"node server.js","check":"node tools/buildings.js"}}
+{"name":"thunder-bay-simulator","private":true,"type":"module","scripts":{"start":"node server.js","check":"node tools/buildings.js"}}

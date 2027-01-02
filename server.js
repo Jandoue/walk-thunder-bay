@@ -29,4 +29,4 @@ createServer(async (req, res) => {
     else body = await readFile(f);
     res.writeHead(200, h); res.end(body);
   } catch { res.writeHead(404); res.end('not found'); }
-}).listen(PORT, HOST, () => console.log(`Thunder Bay walk: http://${HOST}:${PORT}/`));
+}).listen(PORT, HOST, () => console.log(`Thunder Bay Simulator: http://${HOST}:${PORT}/`));
