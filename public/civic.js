@@ -8,6 +8,7 @@ export const SPECIES = {
  };
 export function merge(c, o) { // before the chunk is built
   const d = c.d; c.civic = o; c.measured = c.trees; for (const p of o.rails || []) d.rails.push(p); for (const p of o.cross || []) d.roads.push({ k: 'crossing', w: 2.4, m: 0, s: 0, p }); d.signs.push(...o.shops || []);
+  for (const [x, z, r, ex, ez] of o.bulbs || []) { const near = q => q.m && !q.b && [0, q.p.length - 2].some(i => Math.hypot(q.p[i] - ex, q.p[i + 1] - ez) < .6), q = d.roads.find(near); if (q) d.roads.push({ ...q, p: [ex, ez, x, z] }, { ...q, w: 2 * r, p: [x, z, x + .2, z] }); } // turning circles at dead ends, from the lots around them (tools/drives.py)
   const n = c.trees.length / 6, add = o.trees || [], sp = c.species = new Array(n + add.length); for (const k in o.species || {}) sp[k] = SPECIES[o.species[k]];
   if (add.length) { const t = new Uint16Array((n + add.length) * 6); t.set(c.trees); add.forEach(([x, z, h, r, s, young], i) => { if (young) (c.young ||= new Set()).add(n + i); const u = x - c.x0, v = z - c.z0; sp[n + i] = SPECIES[s]; t.set([Math.min(3, v / 200 | 0) * 4 + Math.min(3, u / 200 | 0), u * 10, v * 10, h * 100, r * 100, 0], (n + i) * 6); }); c.trees = t; }
   c.listed = n; if (c.trees === c.measured) c.trees = c.trees.slice(); sp.forEach((s, i) => { if (s) c.trees[i * 6 + 5] = s[0]; }); for (const i of o.cut || []) c.trees[i * 6 + 3] = 0;
