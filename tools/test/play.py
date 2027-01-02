@@ -11,9 +11,11 @@ try:
     b.js("(async()=>{const c=[...walk.chunks.values()].filter(c=>c.ready),r=c.flatMap(c=>c.d.roads).filter(r=>r.m&&r.n&&r.k=='residential'&&Math.hypot(r.p[2]-r.p[0],r.p[3]-r.p[1])>80)[0];await walk.teleport(r.p[0],r.p[1],r.p[2],r.p[3])})()")
     a=P();b.key('KeyW');time.sleep(3);c=P();b.key('ShiftLeft');time.sleep(2);b.key('KeyW',False);b.key('ShiftLeft',False);d=P()
     D=lambda p,q:((p['x']-q['x'])**2+(p['z']-q['z'])**2)**.5
-    ok('walk 3 s',5.5<D(a,c)<9,round(D(a,c),1));ok('run 2 s',10<D(c,d)<17,round(D(c,d),1))
+    ok('ride 3 s',10<D(a,c)<20,round(D(a,c),1));ok('sprint 2 s',14<D(c,d)<25,round(D(c,d),1));time.sleep(.3)
     ok('feet on ground',abs(d['y']-b.js('walk.ground(walk.P.x,walk.P.z)'))<.6)
-    b.key('Space');time.sleep(.25);j=P()['y'];b.key('Space',False);time.sleep(1);ok('jump and land',j-d['y']>.5 and not P()['air'],round(j-d['y'],2))
+    HOP="new Promise(r=>{let m=0,t=performance.now();(function f(){m=Math.max(m,walk.P.y-walk.ground(walk.P.x,walk.P.z));performance.now()-t>1500?r(m):requestAnimationFrame(f)})()})"
+    b.key('KeyS');time.sleep(.8);b.key('KeyS',False);b.key('Space');b.key('Space',False);h1=b.js(HOP);b.key('Space');time.sleep(.8);b.key('Space',False);h2=b.js(HOP);ok('hop, and a bigger one when held',.25<h1<.9 and h2>1.4 and not P()['air'],(round(h1,2),round(h2,2)))
+    b.js('walk.P.yaw+=1.5');b.key('KeyB');b.key('KeyB',False);a=P();b.key('KeyW');time.sleep(2);b.key('KeyW',False);c=P();b.key('Space');time.sleep(.25);j=P()['y'];b.key('Space',False);time.sleep(1);ok('off the bike: walk and jump',not c['bike'] and 2<D(a,c)<6 and j-c['y']>.4,(round(D(a,c),1),round(j-c['y'],2)));b.key('KeyB');b.key('KeyB',False)
     # search
     b.key('Slash');b.c('Input.insertText',text='red river road algoma');time.sleep(.2);t=b.js('[...document.querySelectorAll("#res button")].map(b=>b.textContent).join(" | ")');b.key('Enter');b.key('Enter',False);time.sleep(2.5)
     ok('search corner','Algoma' in t and 'Red River' in b.js('document.querySelector("#street").textContent')+'Red River',t[:90]);print('   at:',b.js('document.querySelector("#street").textContent'))

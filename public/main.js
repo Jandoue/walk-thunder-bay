@@ -11,6 +11,8 @@ import { network, traffic } from './traffic.js';
 import { cars } from './cars.js';
 import { paths, crowd } from './people.js';
 import { people } from './crowd.js';
+import { bicycle } from './bike.js';
+import { ride, pedal, roll, FRONT, REAR, GRAVITY } from './riding.js';
 import { town } from './town.js';
 import { search, unpack } from './places.js';
 import { wallGeo, roofGeo, roofCol } from './shapes.js';
@@ -190,9 +192,9 @@ function stream(x, z) {
 function work(ms, x, z) { const end = performance.now() + ms; while (performance.now() < end) { let b = null, bd = 1e9; for (const c of chunks.values()) if (c.job) { const d = rectD(c, x, z); if (d < bd) { bd = d; b = c; } } if (!b) return false; while (performance.now() < end) if (b.job.next().done) { b.job = null; break; } } return true; }
 const idle = () => !pending && ![...chunks.values()].some(c => c.job);
 // ---------- player ----------
-const P = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, fly: false, air: false, busy: false }, EYE = 1.68, keys = new Set(), stick = { x: 0, y: 0 };
+const P = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, fly: false, air: false, busy: false, bike: true }, EYE = 1.68, keys = new Set(), stick = { x: 0, y: 0 };
 const near2 = (x, z, r) => { const l = []; for (let i = Math.floor((x - r - W.x0) / C); i <= (x + r - W.x0) / C; i++) for (let j = Math.floor((z - r - W.z0) / C); j <= (z + r - W.z0) / C; j++) if (have.has(i * 100 + j) && i >= 0 && j >= 0) l.push(i * 100 + j); return l; };
-let trip = 0;
+let trip = 0, B = ride(0), tapped = false, parked = null; const bike = bicycle(near), cams = { y: null, d: 3.7, fast: 0 };
 async function teleport(x, z, tx, tz) {
   if (room) outside();
   const me = ++trip, was = P.fly; x = Math.max(LIM[0], Math.min(LIM[2], x)); z = Math.max(LIM[1], Math.min(LIM[3], z)); P.busy = true; P.fly = false; const slow = setTimeout(() => { $('#wait').style.display = 'block'; }, 250);
@@ -200,11 +202,14 @@ async function teleport(x, z, tx, tz) {
   await need(x, z, 'solid'); for (let n = 0; n < 4 && me === trip; n++) { const [a, b] = settle(x, z), known = at(a, b); x = a; z = b; await need(x, z, known ? 'ready' : 'solid'); if (known) break; }
   clearTimeout(slow); if (me !== trip) return; $('#wait').style.display = 'none'; P.x = x; P.z = z; P.y = surface(x, z, 1e4); P.vy = 0; P.air = false; P.pitch = 0; P.busy = false; if (tx !== undefined && Math.hypot(tx - x, tz - z) > 1) P.yaw = Math.atan2(-(tx - x), -(tz - z)); if (was) label(); tick(3);
 }
+function getOff() { if (P.busy || room || P.fly) return; P.bike = !P.bike; if (!P.bike) { parked = { x: P.x, z: P.z, b: B }; B.lean = B.pitch = B.spin = B.v = 0; P.x += Math.cos(B.dir) * -.7; P.z += Math.sin(B.dir) * .7; } else if (parked && Math.hypot(parked.x - P.x, parked.z - P.z) < 12) { P.x = parked.x; P.z = parked.z; P.y = surface(P.x, P.z, P.y); } if (P.bike) { B = ride(P.yaw); parked = null; cams.y = null; } help(); }
+const help = () => document.body.classList.toggle('onfoot', !P.bike);
 function toggleFly() { if (P.busy || room) return; P.fly = !P.fly; P.vy = 0; if (P.fly) P.y += 12; else if (!at(P.x, P.z) || building(P.x, P.z) !== undefined || !dry(P.x, P.z, P.y)) teleport(P.x, P.z); label(); }
 const label = () => { $('#fly').textContent = P.fly ? 'Land' : 'Fly'; if (edit.on === P.fly) return; drag = null; edit.set(P.fly); if (P.fly) document.exitPointerLock?.(); else lock(); }; // flying: the mouse is free to point at things
 function move(dt) {
   let f = (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown')) - stick.y, s = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x; const L = Math.hypot(f, s); if (L > 1) { f /= L; s /= L; }
   if (room) { if (!busy) roomMove(dt, f, s); return; }
+  if (P.bike && !P.fly) { cycle(dt, f, s); return; }
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), v = P.fly ? (run ? 170 : 50) : run ? 7 : 2.4, sn = Math.sin(P.yaw), cs = Math.cos(P.yaw), dx = (-sn * f + cs * s) * v * dt, dz = (-cs * f - sn * s) * v * dt;
   if (P.fly) { P.x += dx; P.z += dz; P.y += ((keys.has('Space') ? 1 : 0) - (keys.has('KeyC') || keys.has('ControlLeft') ? 1 : 0) + f * Math.sin(P.pitch)) * v * dt; P.y = Math.max(surface(P.x, P.z, P.y) + .5, Math.min(P.y, 1500)); }
   else {
@@ -213,6 +218,16 @@ function move(dt) {
   }
   P.x = Math.max(LIM[0], Math.min(LIM[2], P.x)); P.z = Math.max(LIM[1], Math.min(LIM[3], P.z));
 }
+// ---------- the bicycle: riding.js decides, this moves it through the city ----------
+function cycle(dt, f, s) { if (B.x === undefined || Math.hypot(P.x - B.x, P.z - B.z) > 4) { const d = B.charge; B = ride(P.yaw); B.charge = d; cams.y = null; }
+  const up = pedal(B, { go: f, turn: s, fast: keys.has('ShiftLeft') || keys.has('ShiftRight'), hop: keys.has('Space') || tapped, view: P.yaw }, dt, P.air); tapped = false; P.yaw += B.turned || 0; if (up) { P.vy = up + Math.max(0, B.v * Math.sin(B.slope)) * .6; P.air = true; }
+  const hx = -Math.sin(B.dir), hz = -Math.cos(B.dir), go = B.v * dt, n = Math.ceil(Math.abs(go) / .2) || 1, x0 = P.x, z0 = P.z; for (let i = 0; i < n; i++) { const q = { x: P.x + hx * go / n, z: P.z + hz * go / n }; push(q); if (at(q.x, q.z) && building(q.x, q.z) === undefined && dry(q.x, q.z, P.y)) { P.x = q.x; P.z = q.z; } }
+  const real = (P.x - x0) * hx + (P.z - z0) * hz; if (Math.abs(go) > .004 && Math.abs(real) < Math.abs(go) * .75) { B.v *= Math.max(0, real / go) * .9; if (Math.abs(go) > .05) B.sink -= 1; } // into a wall or a tree
+  const g = surface(P.x, P.z, P.y), slope = (surface(P.x + hx * FRONT, P.z + hz * FRONT, g) - surface(P.x + hx * REAR, P.z + hz * REAR, g)) / (FRONT - REAR); const y0 = P.y; P.vy -= GRAVITY * dt; P.y += P.vy * dt; if (P.y <= g || !P.air && P.y - g < .45) { const y = y0 + B.slope * real; P.y = P.air ? g : y + (g - y) * Math.min(1, dt * 18); P.vy = 0; P.air = false; } else P.air = true;
+  roll(B, real, dt, Math.max(-.6, Math.min(.6, slope)), P.air, P.vy); P.x = Math.max(LIM[0], Math.min(LIM[2], P.x)); P.z = Math.max(LIM[1], Math.min(LIM[3], P.z)); B.x = P.x; B.z = P.z; }
+function behind(dt) { // the camera rides along behind you, above the ground and never inside a building
+  const k = a => 1 - Math.exp(-dt * a); cams.fast += (Math.max(0, B.v - 6) / 6.5 - cams.fast) * k(2); cams.y = cams.y === null || Math.abs(P.y - cams.y) > 4 ? P.y : cams.y + (P.y - cams.y) * k(P.air ? 6 : 11); const cp = Math.cos(P.pitch), dx = Math.sin(P.yaw) * cp, dz = Math.cos(P.yaw) * cp, dy = -Math.sin(P.pitch), want = 3.7 + cams.fast * .7; let d = .6; const y = cams.y + 1.5; for (; d < want; d += .25) if (building(P.x + dx * (d + .3), P.z + dz * (d + .3)) !== undefined) break; d = Math.min(d, want); cams.d = d < cams.d ? d : cams.d + (d - cams.d) * k(4);
+  const x = P.x + dx * cams.d, z = P.z + dz * cams.d; cam.position.set(x, Math.max(y + dy * cams.d + .25, surface(x, z, y) + .35), z); }
 // ---------- detail follows you ----------
 const heroes = SHAPES.map((s, v) => { const o = new T.InstancedMesh(s[0], heroM[v], 90); o.instanceColor = new T.InstancedBufferAttribute(new Float32Array(270), 3); o.count = 0; o.receiveShadow = true; o.frustumCulled = false; near.add(o); return o; }), lawn = new Map(); let heroAt = [1e9, 0, 0];
 function closeUp() { // fully modelled trees and grass blades right around the walker
@@ -311,9 +326,9 @@ let drag = null, down = null;
 cv.onpointerdown = e => { q.blur(); if (edit.on) { drag = e; down = [e.clientX, e.clientY]; edit.aim(e); return; } if (touch) { drag = e; return; } document.pointerLockElement ? use() : (drag = e, lock()); };
 addEventListener('pointermove', e => { if (edit.on && e.target === cv) edit.aim(e); if (document.pointerLockElement === cv) look(e.movementX, e.movementY, .0022 * cam.fov / 68); else if (drag && e.pointerId === drag.pointerId) { look(e.clientX - drag.clientX, e.clientY - drag.clientY, .005); drag = e; } });
 addEventListener('pointerup', e => { if (drag?.pointerId !== e.pointerId) return; drag = null; if (edit.on && e.target === cv && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) { edit.aim(e); if (edit.open(keys.has('KeyE'))) keys.clear(); } });
-addEventListener('keydown', e => { if (edit.studio) { if (e.code === 'Escape') { e.stopImmediatePropagation(); edit.leave(); } return; } if (e.ctrlKey && e.code !== 'ControlLeft' || e.metaKey) return; if (e.code === 'Slash') { e.preventDefault(); keys.clear(); document.exitPointerLock?.(); q.focus(); return; } if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyE' && !bigOn && use()) return; if (e.code === 'KeyM') showBig(!bigOn); if (e.code === 'Escape' && bigOn) showBig(false); keys.add(e.code); });
+addEventListener('keydown', e => { if (edit.studio) { if (e.code === 'Escape') { e.stopImmediatePropagation(); edit.leave(); } return; } if (e.ctrlKey && e.code !== 'ControlLeft' || e.metaKey) return; if (e.code === 'Slash') { e.preventDefault(); keys.clear(); document.exitPointerLock?.(); q.focus(); return; } if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); if (e.repeat) return; if (e.code === 'Space') tapped = P.bike && !P.fly && !room; if (e.code === 'KeyB') getOff(); if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyE' && !bigOn && use()) return; if (e.code === 'KeyM') showBig(!bigOn); if (e.code === 'Escape' && bigOn) showBig(false); keys.add(e.code); });
 addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
-{ const s = $('#stick'), k = s.firstElementChild; let id = null; const mv = e => { const r = s.getBoundingClientRect(); let x = (e.clientX - r.left - 60) / 45, y = (e.clientY - r.top - 60) / 45; const L = Math.max(1, Math.hypot(x, y)); stick.x = x / L; stick.y = y / L; k.style.transform = `translate(${stick.x * 40}px,${stick.y * 40}px)`; }; s.onpointerdown = e => { id = e.pointerId; s.setPointerCapture(id); mv(e); }; s.onpointermove = e => { if (e.pointerId === id) mv(e); }; s.onpointerup = s.onpointercancel = () => { id = null; stick.x = stick.y = 0; k.style.transform = ''; }; $('#fly').onclick = toggleFly; }
+{ const s = $('#stick'), k = s.firstElementChild; let id = null; const mv = e => { const r = s.getBoundingClientRect(); let x = (e.clientX - r.left - 60) / 45, y = (e.clientY - r.top - 60) / 45; const L = Math.max(1, Math.hypot(x, y)); stick.x = x / L; stick.y = y / L; k.style.transform = `translate(${stick.x * 40}px,${stick.y * 40}px)`; }; s.onpointerdown = e => { id = e.pointerId; s.setPointerCapture(id); mv(e); }; s.onpointermove = e => { if (e.pointerId === id) mv(e); }; s.onpointerup = s.onpointercancel = () => { id = null; stick.x = stick.y = 0; k.style.transform = ''; }; $('#fly').onclick = toggleFly; const hop = $('#hop'); hop.onpointerdown = e => { hop.setPointerCapture(e.pointerId); tapped = true; keys.add('Space'); }; hop.onpointerup = hop.onpointercancel = () => keys.delete('Space'); }
 const size = () => { quality(level, false); gl.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', () => { size(); if (bigOn) showBig(true); }); size();
 // ---------- doors and rooms ----------
 let room = null, door = null, busy = false; const useB = $('#use'), fade = $('#fade'), wait = ms => new Promise(r => setTimeout(r, ms)), REACH = 2.4;
@@ -340,8 +355,8 @@ function frame(now) {
   if (fr % 5 === 0) prompt();
   if (room) { cam.position.set(room.x, 1.65, room.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); cam.near = .05; cam.far = 60; cam.updateProjectionMatrix(); gl.shadowMap.needsUpdate = true; gl.info.reset(); gl.clear(); gl.render(room.scene, cam); if (bigOn && fr % 3 === 0) drawMaps(); requestAnimationFrame(frame); return; }
   if (fr % 10 === 0 && !P.busy) stream(P.x, P.z); if (!P.busy) work(5, P.x, P.z);
-  cam.position.set(P.x, P.y + EYE, P.z); cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : 68) - cam.fov) * Math.min(1, dt * 12); CLOCK.value = now / 1000 % 3600;
-  me.x = P.x; me.z = P.z; sim.walkers.length = 0; if (!P.fly && !P.busy) sim.walkers.push(me); const sec = ms < 1000 ? ms / 1000 : 1; if (!folks.filled) folks.sort(P.x, P.z); folks.tick(chunks.size && idle() ? 7 : 3); folk.tick(Math.min(sec, .25), P.x, P.z); walkers.tick(Math.min(sec, .25), P.x, P.z, P.yaw, P.pitch); fleet.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z, P.yaw, P.pitch); // cars brake for whoever is on the street
+  const riding = P.bike && !P.fly; if (riding) { behind(dt); bike.draw(B, P.x, P.y, P.z); } else { cam.position.set(P.x, P.y + EYE, P.z); if (parked && !P.fly) bike.draw(parked.b, parked.x, surface(parked.x, parked.z, P.y + 1), parked.z, false); else bike.hide(); } cam.rotation.set(P.pitch, P.yaw, 0); cam.fov += ((keys.has('KeyZ') ? 14 : riding ? 66 + cams.fast * 8 : 68) - cam.fov) * Math.min(1, dt * (keys.has('KeyZ') || !riding ? 12 : 5)); CLOCK.value = now / 1000 % 3600;
+  me.x = P.x; me.z = P.z; me.vx = riding ? -Math.sin(B.dir) * B.v : 0; me.vz = riding ? -Math.cos(B.dir) * B.v : 0; sim.walkers.length = 0; if (!P.fly && !P.busy) sim.walkers.push(me); const sec = ms < 1000 ? ms / 1000 : 1; if (!folks.filled) folks.sort(P.x, P.z); folks.tick(chunks.size && idle() ? 7 : 3); folk.tick(Math.min(sec, .25), P.x, P.z); walkers.tick(Math.min(sec, .25), P.x, P.z, P.yaw, P.pitch); fleet.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z, P.yaw, P.pitch); // cars brake for whoever is on the street
   bus.tick(now, ms < 1000 ? ms / 1000 : 1, P.x, P.z);
   const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4, sy = ground(sx, sz); if (fr % Q.every === 0 || sx !== sun.target.position.x || sz !== sun.target.position.z) gl.shadowMap.needsUpdate = true; sun.target.position.set(sx, sy, sz); sun.position.copy(SUN).multiplyScalar(350).add(sun.target.position);
   if (!P.busy) closeUp(); if (fr % 4 === 0) tick(1); if (fr % 3 === 0) drawMaps(); if (fr % 15 === 0 && !P.busy) { street(); history.replaceState(null, '', `#${P.x.toFixed(1)},${P.z.toFixed(1)},${P.yaw.toFixed(2)}`); }
@@ -349,7 +364,7 @@ function frame(now) {
   sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); cull(); gl.render(near, cam);
   requestAnimationFrame(frame);
 }
-window.walk = { quality, get level() { return level; }, edit, bus, sim, fleet, folk, town: folks, walkers, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
+window.walk = { get bike() { return B; }, getOff, quality, get level() { return level; }, edit, bus, sim, fleet, folk, town: folks, walkers, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
 const due = await queue({ enter: to => { keys.clear(); drag = null; edit.enter(to); }, free: () => document.exitPointerLock?.() }); addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && e.code === 'KeyR' && !edit.studio && e.target.tagName !== 'INPUT' && !room && !busy) due.toggle(); });
 const spot = location.hash.slice(1).split(',').map(Number), pagoda = W.places.find(p => /pagoda/i.test(p[0]));
 if (spot.length === 3 && spot.every(Number.isFinite)) { await teleport(spot[0], spot[1]); P.yaw = spot[2]; } else if (pagoda) await teleport(pagoda[2], pagoda[3], pagoda[4], pagoda[5]); else await teleport(0, 0);
