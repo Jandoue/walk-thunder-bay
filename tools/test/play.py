@@ -14,7 +14,8 @@ try:
     ok('ride 3 s',10<D(a,c)<20,round(D(a,c),1));ok('sprint 2 s',14<D(c,d)<25,round(D(c,d),1));time.sleep(.3)
     ok('feet on ground',abs(d['y']-b.js('walk.ground(walk.P.x,walk.P.z)'))<.6)
     HOP="new Promise(r=>{let m=0,t=performance.now();(function f(){m=Math.max(m,walk.P.y-walk.ground(walk.P.x,walk.P.z));performance.now()-t>1500?r(m):requestAnimationFrame(f)})()})"
-    b.key('KeyS');time.sleep(.8);b.key('KeyS',False);b.key('Space');b.key('Space',False);h1=b.js(HOP);b.key('Space');time.sleep(.8);b.key('Space',False);h2=b.js(HOP);ok('hop, and a bigger one when held',.25<h1<.9 and h2>1.4 and not P()['air'],(round(h1,2),round(h2,2)))
+    mouse=lambda t:b.c('Input.dispatchMouseEvent',type=t,x=640,y=360,button='left',clickCount=1)
+    b.key('KeyS');time.sleep(.8);b.key('KeyS',False);mouse('mousePressed');mouse('mouseReleased');h1=b.js(HOP);mouse('mousePressed');time.sleep(.8);mouse('mouseReleased');h2=b.js(HOP);ok('hop, and a bigger one when held',.25<h1<.9 and h2>1.4 and not P()['air'],(round(h1,2),round(h2,2)))
     b.js('walk.P.yaw+=1.5');b.key('KeyB');b.key('KeyB',False);a=P();b.key('KeyW');time.sleep(2);b.key('KeyW',False);c=P();b.key('Space');time.sleep(.25);j=P()['y'];b.key('Space',False);time.sleep(1);ok('off the bike: walk and jump',not c['bike'] and 2<D(a,c)<6 and j-c['y']>.4,(round(D(a,c),1),round(j-c['y'],2)));b.key('KeyB');b.key('KeyB',False)
     # search
     b.key('Slash');b.c('Input.insertText',text='red river road algoma');time.sleep(.2);t=b.js('[...document.querySelectorAll("#res button")].map(b=>b.textContent).join(" | ")');b.key('Enter');b.key('Enter',False);time.sleep(2.5)
