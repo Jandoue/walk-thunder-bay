@@ -1,6 +1,7 @@
 // Draws the people (people.js): one jointed figure, drawn for everybody in one go. gait.js works out the joint angles of each person; the graphics card bends the body to them.
 import * as T from 'three';
 import { pose, stride, HIP, KNEE, ANKLE, THIGH, SHIN } from './gait.js';
+import { collies } from './collie.js';
 const C = l => l.map(c => new T.Color(c)), SKIN = C(['#f0cdb0', '#e8bd9b', '#dba884', '#c08a62', '#93623f', '#6b452c', '#f3d6bf']), HAIR = C(['#2a1f18', '#1a1614', '#4b3322', '#7a5230', '#b58a4e', '#8c8a86', '#c9c5bd', '#6b2f1c']), TOP = C(['#35506b', '#a33a32', '#3c3f43', '#e0ddd3', '#51694a', '#c98b2f', '#6b4a72', '#1f2b3a', '#8aa4b8', '#b9a48a', '#2f6f73', '#d5d8da', '#7d2d3e']), LEGS = C(['#2b3648', '#1f2226', '#4a4d52', '#6e6350', '#3b4a63', '#8a7f6a']), SHOE = C(['#1c1b1b', '#e8e6e0', '#5a4130', '#454a50']);
 const SHOULDER = 1.42, ELBOW = 1.13;
 function figure(n, fine, bare) { // 1.75 m tall, looking along -z. part: 0 skin, 1 top, 2 legs, 3 hair, 4 shoes, 5 bag; limb: 1/2/3 left thigh, shin and foot, 4/5/6 right, 7/8 left arm, 9/10 right; only: 1 long hair, 2 backpack, 3 long coat
@@ -41,11 +42,11 @@ export { toneOf };
 export function people({ scene, folk, town, height, ready }) {
   const MAX = 130, NEAR = 45, M = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), UP = new T.Vector3(0, 1, 0), J = {};
   const sets = [figure(8, true), figure(4, false)].map((g, i) => { const o = draw(g, MAX); o.castShadow = !i; scene.add(o); return o; });
-  let seen = [], fr = 0;
-  function tick(dt, x, z, yaw = 0, pitch = 0) { fr++; seen = []; for (const o of sets) o.count = 0; const fx = -Math.sin(yaw), fz = -Math.cos(yaw), cone = Math.abs(pitch) < .6 ? .35 : -2;
-    for (const p of folk.list) { if (p.downed) { seen.push(p); continue; } const dx = p.x - x, dz = p.Z - z, d = Math.hypot(dx, dz), v = p.step / p.tall; p.pace2 = (p.pace2 || 0) + (v - (p.pace2 || 0)) * Math.min(1, dt * 6); p.phase = (p.phase + dt * v / stride(p.pace2)) % 1; if (d > 12 && dx * fx + dz * fz < d * cone || d > 260 || !ready(p.x, p.Z)) continue;
+  const dogs = collies({ scene, height }); let seen = [], fr = 0;
+  function tick(dt, x, z, yaw = 0, pitch = 0) { fr++; seen = []; dogs.begin(); for (const o of sets) o.count = 0; const fx = -Math.sin(yaw), fz = -Math.cos(yaw), cone = Math.abs(pitch) < .6 ? .35 : -2;
+    for (const p of folk.list) { const dx = p.x - x, dz = p.Z - z, d = Math.hypot(dx, dz); if (p.downed) { seen.push(p); if (p.dog) dogs.add(p, d, fr / 60); continue; } const v = p.step / p.tall; p.pace2 = (p.pace2 || 0) + (v - (p.pace2 || 0)) * Math.min(1, dt * 6); p.phase = (p.phase + dt * v / stride(p.pace2)) % 1; if (d > 12 && dx * fx + dz * fz < d * cone || d > 260 || !ready(p.x, p.Z)) continue;
       if (p.y === undefined || d < 60 || (fr + p.id) % 4 === 0) p.y = height(p.x, p.Z, p.y === undefined ? null : p.y); const o = sets[d < NEAR ? 0 : 1], i = o.count; if (i >= MAX) continue; o.count = i + 1; seen.push(p); const t = p.tall, wide = t * (.92 + p.look2 * .2); M.compose(V.set(p.x, p.y, p.Z), Q.setFromAxisAngle(UP, Math.atan2(-p.hx, -p.hz)), S.set(wide, t, wide)); o.setMatrixAt(i, M);
-      const k = o.geometry.attributes, h = p.look, c = toneOf(p), q = pose(p.phase, p.pace2, { run: p.jog && p.pace2 > 1.7, swing: .65 + (h * 7 % 1) * .6, time: fr / 60 + p.id % 97 }, J); put(k, i, q); k.tone.setXYZW(i, c[0], c[1], c[2], c[3]); k.wear.setXY(i, c[4], c[5]); }
-    sets.forEach(flush); }
-  const about = p => { const k = { ...town.about(p.id), id: 'Person ' + p.id }, doing = p.downed ? 'Knocked over' : p.boards ? 'Getting on the bus' : p.waits ? 'Waiting for the bus' : p.on ? 'Crossing the street' : p.v < .1 ? 'Waiting to cross' : ''; return doing ? { ...k, rows: [['Right now', doing], ...k.rows] } : k; };
-  return { tick, about, scene, get seen() { return seen; } }; }
+      const k = o.geometry.attributes, h = p.look, c = toneOf(p), q = pose(p.phase, p.pace2, { run: p.jog && p.pace2 > 1.7, swing: .65 + (h * 7 % 1) * .6, time: fr / 60 + p.id % 97 }, J); if (p.dog) { q.leftArm = [.22 + q.leftArm[0] * .3, .5]; dogs.hold(p, q, wide, t); dogs.add(p, d, fr / 60); } put(k, i, q); k.tone.setXYZW(i, c[0], c[1], c[2], c[3]); k.wear.setXY(i, c[4], c[5]); }
+    sets.forEach(flush); dogs.end(); }
+  const about = p => { const k = { ...town.about(p.id), id: 'Person ' + p.id }, doing = p.downed ? 'Knocked over' : p.boards ? 'Getting on the bus' : p.waits ? 'Waiting for the bus' : p.on ? 'Crossing the street' : p.dog?.sniff > 0 ? p.dog.name + ' is sniffing something' : p.v < .1 ? 'Waiting to cross' : ''; return doing ? { ...k, rows: [['Right now', doing], ...k.rows] } : k; };
+  return { tick, about, scene, dogs, get seen() { return seen; } }; }
