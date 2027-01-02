@@ -12,8 +12,9 @@ import { cars } from './cars.js';
 import { paths, crowd } from './people.js';
 import { people } from './crowd.js';
 import { bicycle } from './bike.js';
+import { plan as ramps, draw as drawRamps } from './ramps.js';
 import { nightfall } from './night.js';
-import { ride, pedal, roll, FRONT, REAR, GRAVITY } from './riding.js';
+import { ride, pedal, roll, launch, FRONT, REAR, GRAVITY } from './riding.js';
 import { town } from './town.js';
 import { search, unpack } from './places.js';
 import { wallGeo, roofGeo, roofCol } from './shapes.js';
@@ -133,7 +134,7 @@ function surface(x, z, y) { // highest thing you can stand on that is not above 
   let g = ground(x, z); const see = h => { if (h > g && h <= y + .7) g = h; };
   for (const d of decksNear(x, z)) {
     if (d.a) { if (inPoly(d.a, x, z)) see(d.y); continue; }
-    for (let i = 0; i + 1 < d.p.length; i++) { const [a, b, s] = d.p[i], [c, e, k] = d.p[i + 1], L = Math.hypot(c - a, e - b) || 1, u = ((x - a) * (c - a) + (z - b) * (e - b)) / L, v = Math.abs((x - a) * (e - b) - (z - b) * (c - a)) / L; if (v <= d.w / 2 && u > -.7 && u < L + .7) see(s + (k - s) * Math.max(0, Math.min(1, u / L))); }
+    for (let i = 0; i + 1 < d.p.length; i++) { const [a, b, s] = d.p[i], [c, e, k] = d.p[i + 1], L = Math.hypot(c - a, e - b) || 1, u = ((x - a) * (c - a) + (z - b) * (e - b)) / L, v = Math.abs((x - a) * (e - b) - (z - b) * (c - a)) / L; const lap = d.road === 2 ? .03 : .7; if (v <= d.w / 2 && u > -lap && u < L + lap) see(s + (k - s) * Math.max(0, Math.min(1, u / L))); }
   }
   return g;
 }
@@ -165,7 +166,7 @@ function* build(c) { // one chunk in small steps, so walking never stutters
   const put = (g, m) => { const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = true; c.group.add(o); }; yield;
   for (let k = 0; k < tiles.length; k++) { if (wb[k].length) { put(wallGeo(c.walls, wb[k]), MAT.wall); yield; } if (rb[k].length) { put(roofGeo(c.roofs, rb[k]), MAT.roof); yield; } for (const con of [0, 1]) if (tb[k][con].length) { plant(tiles[k], tb[k][con], con); yield; } tiles[k].ew = eaveWalls(c.walls, wb[k]); }
   if (c.edits.length) { try { draw(c, (x, z) => gC(c, x, z), o => { o.castShadow = o.receiveShadow = true; c.group.add(o); }); } catch (e) { console.error('edit', e); } yield; }
-  drawLandmarks(c, o => c.group.add(o)); yield;
+  drawLandmarks(c, o => c.group.add(o)); drawRamps(c, o => c.group.add(o)); yield;
   drawCivic(c, (x, z) => gS(c, x, z), (o, s) => { o.castShadow = s; o.receiveShadow = true; c.group.add(o); }); yield;
   furniture(c); c.all = [c.walls, c.roofs]; c.walls = c.roofs = null; yield;
   for (const t of tiles) detail(t); near.add(c.group); c.group.updateMatrixWorld(true); c.group.updateMatrixWorld = () => { }; /* nothing in it moves */ c.ready = true; maskD[c.j * W.nx + c.i] = 255; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = false;
@@ -178,7 +179,7 @@ function pave(c, l) { // the parking lots and their driveways that are not on th
   if (!l) return; const rings = []; for (const a of l) { c.d.areas.push({ ...a }); if (a.k !== 'parking_space') { const q = []; for (let i = 0; i < a.p[0].length; i += 2) q.push([a.p[0][i], a.p[0][i + 1]]); rings.push(q); } } const t = c.trees = c.trees.slice(); for (let i = 0; i < t.length; i += 6) { const x = c.x0 + t[i + 1] / 10, z = c.z0 + t[i + 2] / 10; if (rings.some(q => inside(q, x, z))) t[i + 3] = 0; } }
 async function fetchChunk(k, i, j) {
   const c = { k, i, j, x0: W.x0 + i * C, z0: W.z0 + j * C, tiles: [], group: new T.Group() }; chunks.set(k, c); pending++;
-  try { const [b, o] = await Promise.all([fetchPiece(i, j), get(`city/${i}_${j}.json`).then(r => r.json()).catch(e => (console.warn('city data', e.message), null))]), { d, ...rest } = b; Object.assign(c, rest); if (c.gone) return; c.d = d; if (o) addCivic(c, { ...o, shops: LOCAL.shops?.[i + '_' + j] }); pave(c, (await PARKS).get(k)); if (c.gone) return; claim(c, C); plots(c, EDITS); plan(c); prepare(c, EDITS, C); solidify(c); c.job = build(c); c.fails = 0; }
+  try { const [b, o] = await Promise.all([fetchPiece(i, j), get(`city/${i}_${j}.json`).then(r => r.json()).catch(e => (console.warn('city data', e.message), null))]), { d, ...rest } = b; Object.assign(c, rest); if (c.gone) return; c.d = d; if (o) addCivic(c, { ...o, shops: LOCAL.shops?.[i + '_' + j] }); pave(c, (await PARKS).get(k)); if (c.gone) return; claim(c, C); plots(c, EDITS); plan(c); prepare(c, EDITS, C); ramps(c, C); solidify(c); c.job = build(c); c.fails = 0; }
   catch (e) { chunks.delete(k); retry.set(k, performance.now() + 4000); console.warn('chunk', i, j, e.message); } finally { pending--; }
 }
 function drop(c) { c.gone = true; chunks.delete(c.k); near.remove(c.group); maskD[c.j * W.nx + c.i] = 0; mask.needsUpdate = true; const q = tall.get(c.k); if (q) q.visible = true; const shared = new Set([...civicShapes, ...SHAPES.flat(), blob, spruce, low, lowC, cube, sea]); c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); const m = o.material; if (m && m.map && !m.userData.keep) { m.map.dispose(); m.dispose(); } }); for (const t of c.tiles) if (t.geo) t.geo.forEach(g => g && g.dispose()); }
@@ -221,13 +222,13 @@ function move(dt) {
 }
 // ---------- the bicycle: riding.js decides, this moves it through the city ----------
 function cycle(dt, f, s) { if (B.x === undefined || Math.hypot(P.x - B.x, P.z - B.z) > 4) { const d = B.charge; B = ride(P.yaw); B.charge = d; cams.y = null; }
-  const up = pedal(B, { go: f, turn: s, fast: keys.has('AltLeft') || keys.has('AltRight'), hop: keys.has('Space') || tapped, view: P.yaw }, dt, P.air); tapped = false; P.yaw += B.turned || 0; if (up) { P.vy = up + Math.max(0, B.v * Math.sin(B.slope)) * .6; P.air = true; }
+  const up = pedal(B, { go: f, turn: s, fast: keys.has('AltLeft') || keys.has('AltRight'), hop: keys.has('Space') || tapped, view: P.yaw }, dt, P.air); tapped = false; P.yaw += B.turned || 0; if (up) { P.vy = up + Math.max(0, B.v * Math.sin(B.slope)); P.air = true; }
   const hx = -Math.sin(B.dir), hz = -Math.cos(B.dir), go = B.v * dt, n = Math.ceil(Math.abs(go) / .2) || 1, x0 = P.x, z0 = P.z; for (let i = 0; i < n; i++) { const q = { x: P.x + hx * go / n, z: P.z + hz * go / n }; push(q); if (at(q.x, q.z) && building(q.x, q.z) === undefined && dry(q.x, q.z, P.y)) { P.x = q.x; P.z = q.z; } }
   const real = (P.x - x0) * hx + (P.z - z0) * hz; if (Math.abs(go) > .004 && Math.abs(real) < Math.abs(go) * .75) { B.v *= Math.max(0, real / go) * .9; if (Math.abs(go) > .05) B.sink -= 1; } // into a wall or a tree
-  const g = surface(P.x, P.z, P.y), slope = (surface(P.x + hx * FRONT, P.z + hz * FRONT, g) - surface(P.x + hx * REAR, P.z + hz * REAR, g)) / (FRONT - REAR); const y0 = P.y; P.vy -= GRAVITY * dt; P.y += P.vy * dt; if (P.y <= g || !P.air && P.y - g < .45) { const y = y0 + B.slope * real; P.y = P.air ? g : y + (g - y) * Math.min(1, dt * 18); P.vy = 0; P.air = false; } else P.air = true;
-  roll(B, real, dt, Math.max(-.6, Math.min(.6, slope)), P.air, P.vy); P.x = Math.max(LIM[0], Math.min(LIM[2], P.x)); P.z = Math.max(LIM[1], Math.min(LIM[3], P.z)); B.x = P.x; B.z = P.z; }
+  const g = surface(P.x, P.z, P.y), slope = (surface(P.x + hx * FRONT, P.z + hz * FRONT, g) - surface(P.x + hx * REAR, P.z + hz * REAR, g)) / (FRONT - REAR); const y0 = P.y, was = P.air, fell = P.vy; if (!P.air) { B.slope += (Math.max(-.9, Math.min(.9, slope)) - B.slope) * (1 - Math.exp(-10 * dt)); const w = B.v < 0 ? -1 : 1, rise = Math.max(-.9, Math.min(.9, (g - surface(P.x - hx * .6 * w, P.z - hz * .6 * w, g)) / .6 * w)); B.rise += (rise - B.rise) * (1 - Math.exp(-22 * dt)); const fly = launch(B, d => surface(P.x + hx * d, P.z + hz * d, g + Math.max(0, B.rise * d)) - P.y); if (fly) { P.vy = fly; P.air = true; B.hop = Math.max(B.hop, fly > 3 ? 9 : 0); } } P.vy -= GRAVITY * dt; P.y += P.vy * dt; if (P.y <= g || !P.air && P.y - g < .45) { const y = y0 + B.slope * real; P.y = P.air ? g : y + (g - y) * Math.min(1, dt * 18); P.vy = 0; P.air = false; } else P.air = true;
+  roll(B, real, dt, Math.max(-.9, Math.min(.9, slope)), P.air, P.vy); if (was && !P.air && fell < -4) bike.dust.puff(P.x, P.y, P.z, hx * B.v, hz * B.v, 8); if (B.skid && !P.air) { const a = B.dir + B.slide; bike.dust.puff(P.x + Math.sin(a) * .43, P.y, P.z + Math.cos(a) * .43, hx * B.v, hz * B.v); } P.x = Math.max(LIM[0], Math.min(LIM[2], P.x)); P.z = Math.max(LIM[1], Math.min(LIM[3], P.z)); B.x = P.x; B.z = P.z; }
 function behind(dt) { // the camera rides along behind you, above the ground and never inside a building
-  const k = a => 1 - Math.exp(-dt * a); cams.fast += (Math.max(0, B.v - 6) / 6.5 - cams.fast) * k(2); cams.y = cams.y === null || Math.abs(P.y - cams.y) > 4 ? P.y : cams.y + (P.y - cams.y) * k(P.air ? 6 : 11); const cp = Math.cos(P.pitch), dx = Math.sin(P.yaw) * cp, dz = Math.cos(P.yaw) * cp, dy = -Math.sin(P.pitch), want = 3.7 + cams.fast * .7; let d = .6; const y = cams.y + 1.5; for (; d < want; d += .25) if (building(P.x + dx * (d + .3), P.z + dz * (d + .3)) !== undefined) break; d = Math.min(d, want); cams.d = d < cams.d ? d : cams.d + (d - cams.d) * k(4);
+  const k = a => 1 - Math.exp(-dt * a); bike.dust.tick(dt, gl.domElement.height, sky24.dark); cams.fast += (Math.max(0, Math.abs(B.v) - 6) / 6.5 - cams.fast) * k(2); cams.y = cams.y === null || Math.abs(P.y - cams.y) > 4 ? P.y : cams.y + (P.y - cams.y) * k(P.air ? 6 : 11); const cp = Math.cos(P.pitch), dx = Math.sin(P.yaw) * cp, dz = Math.cos(P.yaw) * cp, dy = -Math.sin(P.pitch), want = 3.7 + cams.fast * .7 + (P.air ? Math.min(1, B.air) * .9 : 0); let d = .6; const y = cams.y + 1.5; for (; d < want; d += .25) if (building(P.x + dx * (d + .3), P.z + dz * (d + .3)) !== undefined) break; d = Math.min(d, want); cams.d = d < cams.d ? d : cams.d + (d - cams.d) * k(4);
   const x = P.x + dx * cams.d, z = P.z + dz * cams.d; cam.position.set(x, Math.max(y + dy * cams.d + .25, surface(x, z, y) + .35), z); }
 // ---------- detail follows you ----------
 const heroes = SHAPES.map((s, v) => { const o = new T.InstancedMesh(s[0], heroM[v], 90); o.instanceColor = new T.InstancedBufferAttribute(new Float32Array(270), 3); o.count = 0; o.receiveShadow = true; o.frustumCulled = false; near.add(o); return o; }), lawn = new Map(); let heroAt = [1e9, 0, 0];
