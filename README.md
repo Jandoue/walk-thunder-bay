@@ -5,7 +5,7 @@ The look sits between realistic and cartoony: true places, heights and street ru
 
 **Want to add your house, shop or school? See [CONTRIBUTING.md](CONTRIBUTING.md).** One small file per building.
 
-**Play it: https://jandoue.github.io/walk-thunder-bay/** (GitHub Pages; `.github/workflows/pages.yml` publishes it again after every merge).
+**Play it: https://jandoue.github.io/ThunderBaySimulator/** (GitHub Pages; `.github/workflows/pages.yml` publishes it again after every merge).
 
 Run your own copy: `node server.js` (Node 18+, nothing to install) and open http://localhost:8091/, or `docker compose up -d`. Files in `public/` are served live: edit, then reload the page (`server.js` changes need `docker restart thunder-bay-walk`).
 
