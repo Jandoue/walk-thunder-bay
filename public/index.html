@@ -5,26 +5,27 @@
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 .p{position:fixed;background:#16242bd9;border-radius:6px;padding:8px 12px}
 #street{left:16px;top:16px;font-weight:600;font-size:18px;min-width:120px}#street small{display:block;font-weight:400;font-size:13px;color:#c3cfd2}
-#find{right:16px;top:16px;width:min(300px,46vw);padding:6px}
+#find{right:228px;top:16px;width:min(300px,46vw);padding:6px}
 #find input{width:100%;font:inherit;padding:7px 9px;border:0;border-radius:4px;background:#f4f1ea;color:#16242b}
 #find input:focus{outline:2px solid #e8a33d}
 #res{max-height:50vh;overflow:auto}#res button{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:7px 9px;border-radius:4px;cursor:pointer}
 #res button:hover,#res button.on{background:#35525f}
-#mini{right:16px;bottom:16px;padding:0;overflow:hidden;cursor:pointer;width:200px;height:200px}#mini canvas{display:block;width:100%;height:100%}
+#mini{right:16px;top:16px;padding:0;overflow:hidden;cursor:pointer;width:200px;height:200px}#mini canvas{display:block;width:100%;height:100%}
 #big{inset:3vh 3vw;padding:0;display:none;overflow:hidden;cursor:crosshair;touch-action:none}#big div{position:absolute;left:12px;top:12px;display:flex;gap:6px}#big button{font:600 18px system-ui;width:38px;height:38px;border:0;border-radius:4px;background:#16242b;color:#f4f1ea;cursor:pointer}#big p{position:absolute;left:12px;bottom:10px;margin:0;padding:4px 9px;border-radius:4px;background:#16242bd9;font-size:13px;pointer-events:none}
-#wait{left:50%;top:16px;transform:translateX(-50%);display:none}#big canvas{width:100%;height:100%;display:block}
+#wait{left:50%;top:76px;transform:translateX(-50%);display:none}#big canvas{width:100%;height:100%;display:block}
 #fade{position:fixed;inset:0;background:#0d1417;opacity:0;pointer-events:none;transition:opacity .22s}#use{display:none;left:50%;top:62%;transform:translateX(-50%);border:0;font:600 17px system-ui;color:inherit;padding:11px 20px;cursor:pointer}#use b{color:#f3c272;margin-right:6px}
-#help,#help2{left:16px;bottom:46px;font-size:13px}#help b,#help2 b{color:#f3c272}#help2,.flying #help{display:none}.flying:not(.touch) #help2{display:block}
+#help,#help2{left:16px;bottom:46px;max-width:calc(100vw - 210px);font-size:13px}#help b,#help2 b{color:#f3c272}#help2,.flying #help{display:none}.flying:not(.touch) #help2{display:block}
 #src{position:fixed;left:16px;bottom:10px;max-width:calc(100vw - 250px);font-size:11px;color:#fff;text-shadow:0 1px 2px #000}#src a{color:inherit}
 #start{inset:0;border-radius:0;background:#16242bb0;display:flex;align-items:center;justify-content:center;text-align:center}
 #start h1{font-size:clamp(30px,5vw,52px);margin:0 0 4px;letter-spacing:-.02em}#start p{margin:0 0 20px;color:#d7dfe0}
 #stick{display:none;left:22px;bottom:60px;width:120px;height:120px;border-radius:50%;padding:0}#stick i{position:absolute;left:40px;top:40px;width:40px;height:40px;border-radius:50%;background:#f4f1eacc}
-.touch #stick{display:block}.touch #help{display:none}.touch #mini{width:120px;height:120px}
-#fly{display:none;right:150px;bottom:16px;font:inherit;color:inherit;border:0}.touch #fly{display:block}
+.touch #stick{display:block}.touch #help{display:none}.touch #mini{width:120px;height:120px}.touch #find{right:148px}
+#fly{display:none;right:16px;bottom:16px;font:inherit;color:inherit;border:0}.touch #fly{display:block}
 #json{left:16px;top:88px;width:min(380px,calc(100vw - 32px));max-height:calc(100vh - 190px);overflow:hidden;pointer-events:none}#json[hidden]{display:none}.touch #json{max-height:42vh}#json b{display:block;font-size:17px}#json small{display:block;color:#f3c272;margin:1px 0 0}#json dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:9px 0 0;font-size:13px}#json dl:empty{display:none}#json dt{color:#c3cfd2}#json dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}#json h2{font-size:13px;margin:11px 0 2px;color:#f3c272}#json p{margin:0 0 4px;font-size:13px;color:#d7dfe0}#json h2+pre{margin:2px 0 0}#json pre{margin:10px 0 0;font:12px/1.5 ui-monospace,Consolas,monospace;color:#d7dfe0;white-space:pre-wrap}
-#due{right:16px;bottom:228px;border:0;font:600 14px system-ui;color:inherit;cursor:pointer}#due[hidden],#queue[hidden]{display:none}#due b{color:#f3c272;margin-right:5px}.touch #due{bottom:148px}.touch #due b{display:none}#due:hover{background:#35525f}
-#queue{right:16px;bottom:272px;width:min(300px,calc(100vw - 32px));max-height:max(150px,calc(100vh - 400px));overflow:auto;padding:6px;touch-action:pan-y}.touch #queue{bottom:192px}#queue button{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:8px 9px;border-radius:4px;cursor:pointer}#queue button:hover,#queue button:focus-visible{background:#35525f;outline:0}#queue b,#queue small{display:block}#queue small{color:#c3cfd2}#queue .warn{color:#f3c272}#queue p{margin:6px 9px}
+#due{right:16px;bottom:16px;border:0;font:600 14px system-ui;color:inherit;cursor:pointer}#due[hidden],#queue[hidden]{display:none}#due b{color:#f3c272;margin-right:5px}.touch #due{bottom:68px}.touch #due b{display:none}#due:hover{background:#35525f}
+#queue{right:16px;bottom:62px;width:min(300px,calc(100vw - 32px));max-height:max(150px,calc(100vh - 320px));overflow:auto;padding:6px;touch-action:pan-y}.touch #queue{bottom:114px}#queue button{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;padding:8px 9px;border-radius:4px;cursor:pointer}#queue button:hover,#queue button:focus-visible{background:#35525f;outline:0}#queue b,#queue small{display:block}#queue small{color:#c3cfd2}#queue .warn{color:#f3c272}#queue p{margin:6px 9px}
 #studio{position:fixed;inset:0;z-index:5;background:#cfdbe0}#studio[hidden]{display:none}#studio iframe{width:100%;height:100%;border:0;display:block}#back{position:absolute;right:16px;top:16px;border:0;border-radius:6px;background:#16242b;color:#f4f1ea;font:600 15px system-ui;padding:10px 16px;cursor:pointer}#back:hover{background:#35525f}#back:focus-visible{outline:2px solid #e8a33d;outline-offset:2px}
+@media(max-width:720px){#street{max-width:calc(100vw - 168px)}#mini{width:120px;height:120px}#find,.touch #find{right:16px;top:146px}#json{top:206px;max-height:calc(100vh - 300px)}#wait{top:206px}}
 </style></head><body>
 <canvas id="c" tabindex="-1" style="outline:0"></canvas>
 <div class="p" id="street">Thunder Bay</div>
