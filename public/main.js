@@ -7,6 +7,7 @@ import { plots } from './plot.js';
 import { inspector } from './inspect.js';
 import { queue } from './pending.js';
 import { buses } from './buses.js';
+import { planes } from './planes.js';
 import { network, traffic } from './traffic.js';
 import { forecourts } from './trucks.js';
 import { cars } from './cars.js';
@@ -321,7 +322,7 @@ function wayIn(p, x, z) { // the wall of that building nearest to where somebody
   const c = at(p.x, p.z); if (!c?.solid) return null; p.doors ||= {}; if (p.doors.c !== c) p.doors = { c, i: footAt(c, p.x, p.z) }; const f = c.d.foot[p.doors.i]; if (!f) return null; let b = null, bd = 1e9; for (let i = 0; i < f.length; i += 2) { const j = (i + 2) % f.length, w = Math.hypot(f[j] - f[i], f[j + 1] - f[i + 1]); if (w < 1.8) continue; const u = (f[i] + f[j]) / 2, v = (f[i + 1] + f[j + 1]) / 2, d = Math.hypot(u - x, v - z); if (d < bd) { bd = d; b = [u + (x - u) / d * .35, v + (z - v) / d * .35]; } } return b; }
 const folk = crowd(paths(net), sim, { town: folks, now: clock, reach: 300, door: wayIn, buses: () => bus.doors }), walkers = people({ scene: near, folk, town: folks, height: (x, z, y) => y === null ? ground(x, z) : surface(x, z, y), ready: (x, z) => !!at(x, z)?.ready }); sim.riders = folk; sim.slots = folks.slot; folks.connect(sim, folk);
 { let n = matchMedia('(pointer: coarse)').matches ? 2 : 0; try { const e = gl.getContext().getExtension('WEBGL_debug_renderer_info'), name = e ? gl.getContext().getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; if (/swiftshader|llvmpipe|basic render/i.test(name)) n = 5; else if (/intel|mali|adreno|radeon\(tm\) graphics/i.test(name) && !/arc/i.test(name)) n = Math.max(n, 2); if (localStorage.quality !== undefined) n = +localStorage.quality || 0; } catch { } if (!window.__noAdapt) quality(n, false); }
-const bus = buses({ sim, scene: near, table: 'data/city/buses.json', feeds: (await fetch('project.json').then(r => r.json()).catch(() => ({}))).buses, height: (x, z, y) => surface(x, z, y) });
+const project = await fetch('project.json').then(r => r.json()).catch(() => ({})), air = planes({ near, back, cam, height: ground, source: project.planes }); const bus = buses({ sim, scene: near, table: 'data/city/buses.json', feeds: project.buses, height: (x, z, y) => surface(x, z, y) });
 const me1 = player({ scene: near, P, keys, surface, roof, step, dust: bike.dust }), ride2 = aboard({ P, keys, fleet, bus, sim, town: folks, walkers, folk, surface, blocked, dry, settle, hull: contact, say, out: (x, z) => { P.x = x; P.z = z; P.y = surface(x, z, P.y + .6); P.vy = 0; P.air = false; P.pitch = 0; cams.out = 0; me1.W.vx = me1.W.vz = 0; } }); me1.W.blow = blow; let said = 0; function say(s) { const e = $('#say'); e.textContent = s; e.style.opacity = 1; clearTimeout(said); said = setTimeout(() => { e.style.opacity = 0; }, 2200); }
 // ---------- maps and street name ----------
 const mini = $('#mini canvas').getContext('2d'), bigC = $('#big canvas'), big = bigC.getContext('2d'), view = { x: 0, z: 0, s: .05 }; let bigOn = false, bigDirty = false;
@@ -330,7 +331,7 @@ const ppm = mapI.width / (W.x1 - W.x0), close = new Map(), blit = (g, x, z, s, w
 function drawMini() {
   const r = P.fly ? 450 : 170, s = 200 / r; mini.fillStyle = '#3f687e'; mini.fillRect(0, 0, 400, 400); blit(mini, P.x, P.z, s, 400, 400); let made = 0;
   for (const k of near2(P.x, P.z, r)) { const c = chunks.get(k); if (!c || !c.solid) continue; if (!close.has(k)) { if (made++) continue; close.set(k, paintMap(c.d, c.ter, TN, c.x0, c.z0, C, W.lake, 1000)); } mini.drawImage(close.get(k), 200 + (c.x0 - P.x) * s, 200 + (c.z0 - P.z) * s, C * s, C * s); }
-  for (const k of close.keys()) if (!chunks.has(k) || close.size > 9 && rectD(chunks.get(k), P.x, P.z) > 600) close.delete(k); bus.dots(mini, x => 200 + (x - P.x) * s, z => 200 + (z - P.z) * s, 400, 400, 17); arrow(mini, 200, 200, 15);
+  for (const k of close.keys()) if (!chunks.has(k) || close.size > 9 && rectD(chunks.get(k), P.x, P.z) > 600) close.delete(k); bus.dots(mini, x => 200 + (x - P.x) * s, z => 200 + (z - P.z) * s, 400, 400, 17); air.dots(mini, x => 200 + (x - P.x) * s, z => 200 + (z - P.z) * s, 400, 400, 15); arrow(mini, 200, 200, 15);
 }
 function drawBig() {
   const w = bigC.width, h = bigC.height, s = view.s, X = x => (x - view.x) * s + w / 2, Z = z => (z - view.z) * s + h / 2, q = devicePixelRatio > 1 ? 1.6 : 1; big.fillStyle = '#3f687e'; big.fillRect(0, 0, w, h); big.imageSmoothingQuality = 'high'; blit(big, view.x, view.z, s, w, h);
@@ -338,9 +339,9 @@ function drawBig() {
   const label = (t, x, z, a, px, wt) => { if (x < 0 || z < 0 || x > w || z > h) return; big.font = `${wt} ${px * q}px system-ui`; const m = big.measureText(t).width / 2 + 4, e = Math.abs(Math.cos(a)) * m + 8, f = Math.abs(Math.sin(a)) * m + 8 * q; if (used.some(u => Math.abs(u[0] - x) < u[2] + e && Math.abs(u[1] - z) < u[3] + f)) return; used.push([x, z, e, f]); n++; big.save(); big.translate(x, z); big.rotate(a); big.lineWidth = 4 * q; big.strokeText(t, 0, 0); big.fillText(t, 0, 0); big.restore(); };
   for (const [t, x, z] of W.labels) label(t, X(x), Z(z), 0, 16, 700);
   for (const [t, x, z, a, m] of W.streets) { if (n > 160) break; if (!m && s < .22 || s < .05) continue; let r = a; if (Math.abs(r) > Math.PI / 2) r += Math.PI; label(t, X(x), Z(z), r, 12, 500); }
-  bus.dots(big, X, Z, w, h, 11 * q); arrow(big, X(P.x), Z(P.z), 13 * q); bigDirty = false;
+  bus.dots(big, X, Z, w, h, 11 * q); air.dots(big, X, Z, w, h, 12 * q); arrow(big, X(P.x), Z(P.z), 13 * q); bigDirty = false;
 }
-const drawMaps = () => { if (bigOn) { if (bigDirty || bus.size && fr % 30 === 0) drawBig(); } else drawMini(); };
+const drawMaps = () => { if (bigOn) { if (bigDirty || (bus.size || air.size) && fr % 30 === 0) drawBig(); } else drawMini(); };
 const nearest = () => { let b = 'Thunder Bay', d = 1800; for (const [n, x, z, k] of W.labels) { const e = Math.hypot(P.x - x, P.z - z); if (k !== 'city' && e < d) { d = e; b = n; } } return b; };
 function street() { let a = [1e9], b = [1e9]; for (const c of around(P.x, P.z)) for (const r of c.d.roads) { if (!r.m || !r.n) continue; const D = distTo(r.p, P.x, P.z); if (D < a[0]) { if (a[1] !== r.n) b = a; a = [D, r.n]; } else if (r.n !== a[1] && D < b[0]) b = [D, r.n]; }
   const el = $('#street'), dir = ['North', 'Northwest', 'West', 'Southwest', 'South', 'Southeast', 'East', 'Northeast'][Math.round(((P.yaw % 6.2832 + 6.2832) % 6.2832) / .7854) % 8]; el.textContent = a[0] < 60 ? a[1] : nearest(); const s = document.createElement('small'); s.textContent = (a[0] < 60 && b[0] < 110 ? 'near ' + b[1] + ', ' : '') + 'facing ' + dir.toLowerCase(); el.append(s); }
@@ -364,7 +365,7 @@ const pick = h => { teleport(h[2], h[3], h[4], h[5]); q.value = ''; hits = []; s
 q.oninput = find; q.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' && hits[sel]) pick(hits[sel]); else if (e.key === 'Escape') { q.value = ''; find(); q.blur(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); show(1); } };
 // ---------- input ----------
 const cv = $('#c'), touch = matchMedia('(pointer:coarse)').matches; if (touch) document.body.classList.add('touch');
-const edit = inspector({ bus, fleet, walkers, town: folks, touch, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
+const edit = inspector({ bus, planes: air, fleet, walkers, town: folks, touch, cam, scene: near, canvas: cv, places: W.places, edits: EDITS, chunkAt: at, around, building, ground });
 const lock = () => { if (!touch && !(edit.on && keys.has('KeyE'))) { try { cv.requestPointerLock()?.catch?.(() => {}); } catch {} } };
 const look = (dx, dy, k) => { P.yaw -= dx * k; P.pitch = Math.max(-1.5, Math.min(1.5, P.pitch - dy * k)); };
 let drag = null, down = null;
@@ -414,10 +415,10 @@ function frame(now) {
   const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4, sy = ground(sx, sz); if (fr % Q.every === 0 || sx !== sun.target.position.x || sz !== sun.target.position.z) gl.shadowMap.needsUpdate = true; sun.target.position.set(sx, sy, sz); sun.position.copy(sky24.LIGHT).multiplyScalar(350).add(sun.target.position);
   if (!P.busy) closeUp(); if (fr % 4 === 0) tick(1); if (fr % 3 === 0) drawMaps(); if (fr % 15 === 0 && !P.busy) { street(); history.replaceState(null, '', `#${P.x.toFixed(1)},${P.z.toFixed(1)},${P.yaw.toFixed(2)}`); }
   if (fr % 4 === 0) { cam.updateMatrixWorld(); edit.tick(keys.has('KeyE')); }
-  sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); cull(); gl.render(near, cam);
+  cam.updateMatrixWorld(); air.dark = sky24.dark; air.tick(now, sec, gl.domElement.height); sky.position.copy(cam.position); lake.position.x = cam.position.x; lake.position.z = cam.position.z; gl.info.reset(); gl.clear(); cam.near = 20; cam.far = 130000; cam.updateProjectionMatrix(); gl.render(back, cam); gl.clearDepth(); cam.near = .12; cam.far = 5200; cam.updateProjectionMatrix(); cull(); gl.render(near, cam);
   requestAnimationFrame(frame);
 }
-window.walk = { sky24, get fallen() { return down2; }, get parked() { return parked; }, crash(v) { B.v = v; B.crash = { over: 0, tip: 0, whirl: 2, tumble: 4 }; comeOff(); }, me: me1, ride: ride2, cams, mount, roof, get bike() { return B; }, getOff, quality, get level() { return level; }, edit, bus, sim, fleet, folk, town: folks, walkers, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
+window.walk = { planes: air, sky24, get fallen() { return down2; }, get parked() { return parked; }, crash(v) { B.v = v; B.crash = { over: 0, tip: 0, whirl: 2, tumble: 4 }; comeOff(); }, me: me1, ride: ride2, cams, mount, roof, get bike() { return B; }, getOff, quality, get level() { return level; }, edit, bus, sim, fleet, folk, town: folks, walkers, step: move, P, W, teleport, surface, ground, building, keys, toggleFly, gl, tick, cam, near, back, chunks, stream, work, idle, dry, settle, enter, leave, use, get room() { return room; }, get door() { return door; } };
 const due = await queue({ enter: to => { keys.clear(); drag = null; edit.enter(to); }, free: () => document.exitPointerLock?.() }); addEventListener('keydown', e => { if (!e.ctrlKey && !e.metaKey && !e.repeat && e.code === 'KeyR' && !edit.studio && e.target.tagName !== 'INPUT' && !room && !busy) due.toggle(); });
 const spot = location.hash.slice(1).split(',').map(Number), pagoda = W.places.find(p => /pagoda/i.test(p[0]));
 if (spot.length === 3 && spot.every(Number.isFinite)) { await teleport(spot[0], spot[1]); P.yaw = spot[2]; } else if (pagoda) await teleport(pagoda[2], pagoda[3], pagoda[4], pagoda[5]); else await teleport(0, 0);

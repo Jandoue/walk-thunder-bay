@@ -1,2 +1,3 @@
 { "repo": "Jandoue/ThunderBaySimulator", "branch": "main",
-  "buses": ["https://walk-thunder-bay-buses.pages.dev/", "https://jandoue.github.io/Thunder-Bay/data/buses/buses_live.json"] }
+  "buses": ["https://walk-thunder-bay-buses.pages.dev/", "https://jandoue.github.io/Thunder-Bay/data/buses/buses_live.json"],
+  "planes": { "repo": "Jandoue/Thunder-Bay", "path": "data/flights/flights_live.json", "copy": "https://jandoue.github.io/Thunder-Bay/data/flights/flights_live.json" } }
