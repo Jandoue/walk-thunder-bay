@@ -1,0 +1,22 @@
+[
+  {"name": "Fire Station 1", "tag": "fire", "kind": "watch", "at": ["330", "Vickers Street North"], "staff": 40, "source": "City of Thunder Bay, fire stations page"},
+  {"name": "Fire Station 2", "tag": "fire", "kind": "watch", "at": ["20", "Junot Avenue North"], "staff": 24, "source": "City of Thunder Bay, fire stations page"},
+  {"name": "Fire Station 3", "tag": "fire", "kind": "watch", "at": ["60", "South Water Street"], "staff": 24, "source": "City of Thunder Bay, fire stations page"},
+  {"name": "Fire Station 4", "tag": "fire", "kind": "watch", "at": ["501", "Churchill Drive West"], "staff": 24, "source": "City of Thunder Bay, fire stations page"},
+  {"name": "Fire Station 5", "tag": "fire", "kind": "watch", "at": ["300", "Hodder Avenue"], "staff": 24, "source": "City of Thunder Bay, fire stations page"},
+  {"name": "Fire Station 6", "tag": "fire", "kind": "watch", "at": ["1710", "Frederica Street West"], "staff": 24, "source": "City of Thunder Bay, fire stations page"},
+  {"name": "Fire Station 7", "tag": "fire", "kind": "watch", "at": ["2065", "20th Sideroad"], "staff": 8, "source": "City of Thunder Bay, fire stations page"},
+  {"name": "Fire Station 8", "tag": "fire", "kind": "watch", "at": ["3000", "Government Road"], "staff": 8, "source": "City of Thunder Bay, fire stations page"},
+  {"name": "Superior North EMS", "tag": "ems", "kind": "watch", "at": ["105", "Junot Avenue South"], "staff": 90, "source": "Northwest Healthline"},
+  {"name": "Thunder Bay Police headquarters", "tag": "police", "kind": "watch", "at": ["1200", "Balmoral Street"], "staff": 230, "source": "Northwest Healthline"},
+  {"name": "Thunder Bay Transit garage", "tag": "transit", "kind": "depot", "at": ["570", "Fort William Road"], "staff": 150, "source": "City of Thunder Bay"},
+  {"name": "Purolator", "tag": "courier", "kind": "depot", "at": ["140", "Main Street"], "staff": 45, "source": "Purolator"},
+  {"name": "Roach's Yellow Taxi", "tag": "taxi", "kind": "depot", "at": ["216", "Camelot Street"], "staff": 20, "source": "A job posting of the company"},
+  {"name": "Synergy North operations centre", "tag": "hydro", "kind": "depot", "at": ["37", "Front Street"], "staff": 70, "source": "Synergy North"},
+  {"name": "Synergy North", "tag": "", "kind": "office", "at": ["34", "Cumberland Street North"], "staff": 50, "source": "Synergy North"},
+  {"name": "Tbaytel", "tag": "telecom", "kind": "depot", "at": ["1046", "Lithium Drive"], "staff": 180, "source": "Northwest Healthline"},
+  {"name": "Iron Range Bus Lines", "tag": "schoolbus", "kind": "depot", "at": ["1141", "Golf Links Road"], "staff": 30, "source": "A trucking directory"},
+  {"name": "Solid Waste and Recycling Facility", "tag": "landfill", "kind": "depot", "at": ["5405", "Mapleward Road"], "staff": 25, "source": "City of Thunder Bay"},
+  {"name": "Canada Post", "tag": "post", "kind": "depot", "at": ["1005", "Alloy Drive"], "staff": 120, "unsure": true, "source": "Address not confirmed"},
+  {"name": "City works yard", "tag": "cityworks", "kind": "depot", "at": ["near", "Main Street"], "staff": 120, "unsure": true, "source": "Address not confirmed"}
+]

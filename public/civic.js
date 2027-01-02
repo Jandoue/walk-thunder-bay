@@ -7,7 +7,8 @@ export const SPECIES = {
   spruce: [1, .33, .26, .17, 2, .15, .3, 0], bluespruce: [1, .46, .20, .27, 2, .2, .34, 0], fir: [1, .36, .30, .15, 2, .13, .22, 0], pine: [1, .27, .30, .23, 5, .2, .34, 0], cedar: [1, .23, .34, .22, 6, .14, .24, 0], tamarack: [1, .22, .40, .33, 7, .15, .25, 0]
  };
 export function merge(c, o) { // before the chunk is built
-  const d = c.d; c.civic = o; c.measured = c.trees; for (const p of o.rails || []) d.rails.push(p); for (const p of o.cross || []) d.roads.push({ k: 'crossing', w: 2.4, m: 0, s: 0, p }); d.signs.push(...o.shops || []);
+  const d = c.d; c.civic = o; c.measured = c.trees; for (const p of o.rails || []) d.rails.push(p); for (const p of o.cross || []) d.roads.push({ k: 'crossing', w: 2.4, m: 0, s: 0, p }); d.signs.push(...o.shops || []); for (const [w, ...p] of o.bays || []) d.roads.push({ k: 'service', w: w > 3.5 ? 8 : w, m: 0, s: 0, p }); // drive-thru lanes, and pump lanes (3.6 m) with the paved yard around them (tools/bays.js)
+ 
   for (const [x, z, r, ex, ez] of o.bulbs || []) { const near = q => q.m && !q.b && [0, q.p.length - 2].some(i => Math.hypot(q.p[i] - ex, q.p[i + 1] - ez) < .6), q = d.roads.find(near); if (q) d.roads.push({ ...q, p: [ex, ez, x, z] }, { ...q, w: 2 * r, p: [x, z, x + .2, z] }); } // turning circles at dead ends, from the lots around them (tools/drives.py)
   const n = c.trees.length / 6, add = o.trees || [], sp = c.species = new Array(n + add.length); for (const k in o.species || {}) sp[k] = SPECIES[o.species[k]];
   if (add.length) { const t = new Uint16Array((n + add.length) * 6); t.set(c.trees); add.forEach(([x, z, h, r, s, young], i) => { if (young) (c.young ||= new Set()).add(n + i); const u = x - c.x0, v = z - c.z0; sp[n + i] = SPECIES[s]; t.set([Math.min(3, v / 200 | 0) * 4 + Math.min(3, u / 200 | 0), u * 10, v * 10, h * 100, r * 100, 0], (n + i) * 6); }); c.trees = t; }
